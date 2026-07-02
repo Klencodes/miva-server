@@ -20,7 +20,7 @@ const ALLOWED_ORIGINS = [
 function applyCoreMiddleware(app) {
   // ── CORS ────────────────────────────────────────────────────────────────────
   app.use(cors({
-    origin:         "*",
+    origin:         ALLOWED_ORIGINS,
     methods:        ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Entity', 'X-Requested-With'],
     credentials:    true,

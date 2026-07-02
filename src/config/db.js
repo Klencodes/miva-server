@@ -1,15 +1,3 @@
-/**
- * config/db.js
- * MongoDB connection with retry logic, lifecycle events, and status tracking.
- *
- * Key behaviours:
- * - Retries up to MAX_RETRIES times before giving up
- * - Server keeps running while retrying — DB failure is non-fatal at boot
- * - getDBStatus() lets the health check report real-time connection state
- * - Graceful shutdown is handled here (not in server.js) to keep DB teardown
- *   co-located with DB setup
- */
-
 const mongoose = require('mongoose');
 
 const MAX_RETRIES    = 5;
@@ -58,8 +46,13 @@ mongoose.connection.on('error', (err) => {
 
 // ── Connection ────────────────────────────────────────────────────────────────
 async function connectDB() {
-  const uri = process.env.MONGO_URI;
+  let uri = "";
+  if(process.env.NODE_ENV === 'development'){
+    uri = process.env.MONGO_URI_DEV
+  }else{
+        uri = process.env.MONGO_URI
 
+  }
   if (!uri) {
     const msg = 'MONGO_URI is not defined — skipping DB connection';
     dbStatus.error = msg;
