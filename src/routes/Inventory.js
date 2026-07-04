@@ -1,3 +1,4 @@
+// routes/inventoryRoutes.js
 const express = require('express');
 const router = express.Router();
 const InventoryController = require('../controllers/Inventory');
@@ -20,15 +21,12 @@ router.get('/low-stock', InventoryController.getLowStockItems);
 router.post('/', authorize('admin', 'super_admin'), InventoryController.createItem);
 router.post('/bulk', authorize('admin', 'super_admin'), InventoryController.bulkCreateItems);
 
-// Get by part number
-router.get('/part-number/:partNumber', InventoryController.getItemByPartNumber);
-
-// Get by UUID
-router.get('/:uuid', InventoryController.getItem);
-router.put('/:uuid', authorize('admin', 'super_admin'), InventoryController.updateItem);
-router.delete('/:uuid', authorize('super_admin', 'admin'), InventoryController.deleteItem);
+// Get by ID
+router.get('/:id', InventoryController.getItem);
+router.put('/:id', authorize('admin', 'super_admin'), InventoryController.updateItem);
+router.delete('/:id', authorize('super_admin', 'admin'), InventoryController.deleteItem);
 
 // Stock adjustment
-router.patch('/:uuid/stock', authorize('super_admin', 'admin'), InventoryController.adjustStock);
+router.patch('/:id/stock', authorize('super_admin', 'admin'), InventoryController.adjustStock);
 
 module.exports = router;

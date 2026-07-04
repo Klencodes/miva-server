@@ -180,7 +180,7 @@ forgotPassword = async (req, res) => {
       const { payload } = req.body;
       const {current_password, new_password, confirm_password } = payload;
       await AuthService.changePassword(
-        req.user.uuid,
+        req.user.id,
         current_password,
         new_password,
         confirm_password,
@@ -200,7 +200,7 @@ forgotPassword = async (req, res) => {
    */
   getCurrentUser = async (req, res) => {
     try {
-      const user = await AuthService.getCurrentUser(req.user.uuid);
+      const user = await AuthService.getCurrentUser(req.user.id);
       const response = new ApiResponse({ user }, "User fetched successfully");
       return res.json(response);
     } catch (error) {
@@ -329,7 +329,7 @@ verifyOTP = async (req, res) => {
 
       // Sanitize user
       const sanitizedUser = {
-        uuid: user.uuid,
+        id: user.id,
         name: user.name,
         email: user.email,
         role: user.role,

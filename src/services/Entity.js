@@ -1,579 +1,494 @@
-// services/entityService.js
-const Entity = require("../models/Entity");
-const { User } = require("../models/User");
+// ==================== SERVICES/ENTITY.SERVICE.JS ====================
+const { Entity, Branch } = require("../models/Entity");
+const { User, defaultPermissionsForRole } = require("../models/User");
 const { logActivity, ActivityActions } = require("../utils/activityLogger");
+const { ApiResponse, ErrorResponse } = require("../utils/response");
+const Pagination = require("../utils/pagination");
 
 class EntityService {
-  /**
-   * Format number to 2 decimal places
-   */
-  formatCurrency(value) {
-    if (value === undefined || value === null || isNaN(value)) return 0;
-    return Math.round(value * 100) / 100;
-  }
-
-  /**
-   * Get all entities with pagination and filtering
-   */
-  getEntities = async (filters = {}, page = 1, limit = 10) => {
-    const skip = (page - 1) * limit;
-    const query = {};
-
-    if (filters.search) {
-      query.$or = [
-        { name: { $regex: filters.search, $options: "i" } },
-        { email: { $regex: filters.search, $options: "i" } },
-        { registration_number: { $regex: filters.search, $options: "i" } },
-        { tax_id: { $regex: filters.search, $options: "i" } },
-      ];
-    }
-
-    if (filters.country) {
-      query.country = filters.country;
-    }
-
-    if (filters.is_active !== undefined) {
-      query.is_active = filters.is_active === "true" || filters.is_active === true;
-    }
-
-    if (filters.branch) {
-      query.branch = filters.branch;
-    }
-
-    const [entities, total] = await Promise.all([
-      Entity.find(query).sort({ created_at: -1 }).skip(skip).limit(limit),
-      Entity.countDocuments(query),
-    ]);
-
-    const sanitizedEntities = entities.map((e) => this.sanitizeEntity(e));
-
-    return {
-      results: sanitizedEntities,
-      count: total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    };
-  };
-
-  /**
-   * Get entity by UUID
-   */
-  getEntityByUuid = async (uuid) => {
-    const entity = await Entity.findOne({ uuid });
-    if (!entity) {
-      throw new Error("ENTITY_NOT_FOUND");
-    }
-    return this.sanitizeEntity(entity);
-  };
-
-  /**
-   * Get entity by ID (MongoDB _id)
-   */
-  getEntityById = async (id) => {
-    const entity = await Entity.findById(id);
-    if (!entity) {
-      throw new Error("ENTITY_NOT_FOUND");
-    }
-    return this.sanitizeEntity(entity);
-  };
-
-  /**
-   * Get entity by email
-   */
-  getEntityByEmail = async (email) => {
-    const entity = await Entity.findOne({ email: email.toLowerCase() });
-    if (!entity) {
-      throw new Error("ENTITY_NOT_FOUND");
-    }
-    return this.sanitizeEntity(entity);
-  };
-
-  /**
-   * Create entity
-   */
-  createEntity = async (entityData, req) => {
-    const {
-      name, email, phone, website, branch, address, city, state,
-      country, zip_code, registration_number, tax_id, currency, metadata = {},
-    } = entityData;
-
-    if (!name || !email) throw new Error("MISSING_REQUIRED_FIELDS");
-
-    // Uniqueness checks
-    if (await Entity.findOne({ email: email.toLowerCase() }))
-      throw new Error("EMAIL_ALREADY_EXISTS");
-    if (registration_number && await Entity.findOne({ registration_number }))
-      throw new Error("REGISTRATION_NUMBER_ALREADY_EXISTS");
-    if (tax_id && await Entity.findOne({ tax_id }))
-      throw new Error("TAX_ID_ALREADY_EXISTS");
-
-    const { User } = require('../models/User');
-    const actor = req.user;
-
-    // ─── Ensure "All Entities" system entity exists ───────────────────────────
-    const allEntitiesExists = await Entity.findOne({ uuid: "ALL_ENTITIES" });
-
-    if (!allEntitiesExists) {
-      const systemIdentifier = `SYS-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-      const totalEntities = await Entity.countDocuments();
-
-      const allEntities = await new Entity({
-        uuid: "ALL_ENTITIES",
-        name: name || "Organisation",
-        branch: "All Branches",
-        email: "system@all-entities.local",
-        phone, website, address, city, state, country, zip_code,
-        registration_number: registration_number || `SYS-REG-${Date.now()}`,
-        tax_id: tax_id || `SYS-TAX-${Date.now()}`,
-        currency: currency || "GHS",
-        is_active: true,
-        is_system_entity: true,
-        created_by: actor?.uuid || null,
-        updated_by: actor?.uuid || null,
-        metadata: {
-          is_system_entity: true,
-          created_automatically: true,
-          system_identifier: systemIdentifier,
-          original_entity_name: name,
-          original_entity_email: email,
-          original_entity_branch: branch || "Head Quarters",
-          original_registration_number: registration_number || null,
-          original_tax_id: tax_id || null,
-          created_from_entity_data: true,
-          ...(totalEntities === 0
-            ? { created_when_no_entities_existed: true }
-            : { created_when_no_all_entities_existed: true }),
-          ...metadata,
-        },
-      }).save();
-
-      await logActivity({
-        user_id: actor?._id || actor?.uuid || null,
-        user_name: actor?.name || "system",
-        user_role: actor?.role || "system",
-        action: "SYSTEM_ENTITY_CREATED",
-        description: `System entity created: All Entities from ${name}`,
-        metadata: {
-          entity_id: allEntities.uuid,
-          entity_name: allEntities.name,
-          original_entity_name: name,
-          original_entity_email: email,
-          created_by: actor?.email || "system",
-          is_system_entity: true,
-        },
-        req,
-        status: "success",
-      });
-
-      // Assign "All Entities" to creator
-      if (actor?.uuid) {
-        const user = await User.findOne({ uuid: actor.uuid });
-        const hasIt = user?.entities?.some(e => e.entity_id === "ALL_ENTITIES");
-        if (!hasIt) {
-          await User.findOneAndUpdate(
-            { uuid: actor.uuid },
-            {
-              $push: { entities: { entity_id: allEntities.uuid, role: actor.role || 'admin', is_primary: totalEntities === 0, joined_at: new Date() } },
-              ...(totalEntities === 0 && { $set: { primary_entity_id: allEntities.uuid } }),
-            }
-          );
-        }
-      }
-    }
-
-    // ─── Create the new entity ────────────────────────────────────────────────
-    const entity = await new Entity({
-      name, branch: branch || "Head Quarters",
-      email: email.toLowerCase(),
-      phone, website, address, city, state, country, zip_code,
-      registration_number, tax_id,
-      currency: currency || "GHS",
-      metadata,
-      is_active: true,
-      created_by: actor?.uuid || null,
-      updated_by: actor?.uuid || null,
-    }).save();
-
-    // Assign new entity to creator
-    if (actor?.uuid) {
-      const user = await User.findOne({ uuid: actor.uuid });
-      if (!user?.entities?.some(e => e.entity_id === entity.uuid)) {
-        await User.findOneAndUpdate(
-          { uuid: actor.uuid },
-          { $push: { entities: { entity_id: entity.uuid, role: actor.role || 'admin', is_primary: false, joined_at: new Date() } } }
-        );
-        const updated = await User.findOne({ uuid: actor.uuid });
-        if (!updated?.primary_entity_id) {
-          await User.findOneAndUpdate({ uuid: actor.uuid }, { $set: { primary_entity_id: entity.uuid } });
-        }
-      }
-    }
-
-    await logActivity({
-      user_id: actor?._id || actor?.uuid || null,
-      user_name: actor?.name || "system",
-      user_role: actor?.role || "system",
-      action: "ENTITY_CREATED",
-      description: `Entity created: ${entity.name}`,
-      metadata: {
-        entity_id: entity.uuid, entity_name: entity.name, email: entity.email,
-        registration_number: entity.registration_number, tax_id: entity.tax_id,
-        created_by: actor?.email || "system",
-      },
-      req,
-      status: "success",
-    });
-
-    return this.sanitizeEntity(entity);
-  };
-
 
 /**
- * Update entity
+ * Create an entity and its default "Head Quarters" branch in one step
+ * Also adds the entity and branch to the user's entities
  */
-updateEntity = async (uuid, updateData, req) => {
-  const {
-    name,
-    email,
-    phone,
-    website,
-    address,
-    city,
-    state,
-    country,
-    zip_code,
-    registration_number,
-    tax_id,
-    branch,
-    currency,
-    metadata,
-    is_active,
-  } = updateData;
+static async createEntity(payload, userId, userInfo = {}) {
+  try {
+    const { name, registration_number, tax_id, ...branchFields } = payload;
 
-  // Find entity
-  const entity = await Entity.findOne({ uuid });
-  if (!entity) {
-    throw new Error("ENTITY_NOT_FOUND");
-  }
-
-  // Check email uniqueness if being updated
-  if (email && email.toLowerCase() !== entity.email) {
-    const existingEntity = await Entity.findOne({
-      email: email.toLowerCase(),
-      _id: { $ne: entity._id },
-    });
-    if (existingEntity) {
-      throw new Error("EMAIL_ALREADY_EXISTS");
+    if(!name || !registration_number || !tax_id) {
+      throw new Error("Missing required fields: name, registration_number, tax_id");
     }
-  }
-
-  // Check registration number uniqueness if being updated
-  if (registration_number && registration_number !== entity.registration_number) {
-    const existingReg = await Entity.findOne({
-      registration_number,
-      _id: { $ne: entity._id },
-    });
-    if (existingReg) {
-      throw new Error("REGISTRATION_NUMBER_ALREADY_EXISTS");
+    if(!branchFields.email || !branchFields.phone) {
+      throw new Error("Missing required branch fields: email, phone");
     }
-  }
-
-  // Check tax ID uniqueness if being updated
-  if (tax_id && tax_id !== entity.tax_id) {
-    const existingTax = await Entity.findOne({
-      tax_id,
-      _id: { $ne: entity._id },
-    });
-    if (existingTax) {
-      throw new Error("TAX_ID_ALREADY_EXISTS");
-    }
-  }
-
-  // Update fields
-  if (name) entity.name = name;
-  if (email) entity.email = email.toLowerCase();
-  if (phone !== undefined) entity.phone = phone;
-  if (website !== undefined) entity.website = website;
-  if (address !== undefined) entity.address = address;
-  if (city !== undefined) entity.city = city;
-  if (state !== undefined) entity.state = state;
-  if (country !== undefined) entity.country = country;
-  if (zip_code !== undefined) entity.zip_code = zip_code;
-  if (registration_number !== undefined) entity.registration_number = registration_number;
-  if (tax_id !== undefined) entity.tax_id = tax_id;
-  if (branch !== undefined) entity.branch = branch;
-  if (currency !== undefined) entity.currency = currency;
-  
-  // 🔥 FIX: Handle metadata properly
-  if (metadata !== undefined && metadata !== null) {
-    // Ensure entity.metadata is a plain object
-    const currentMetadata = entity.metadata instanceof Map 
-      ? Object.fromEntries(entity.metadata) 
-      : (entity.metadata || {});
     
-    // Merge new metadata with existing
-    entity.metadata = {
-      ...currentMetadata,
-      ...metadata
-    };
-  }
-  
-  if (is_active !== undefined) entity.is_active = is_active;
-
-  entity.updated_by = req.user?.uuid || null;
-  
-  // Save the entity
-  await entity.save();
-  
-  // 🔥 Force reload to ensure we have the latest data
-  const updatedEntity = await Entity.findOne({ uuid });
-  
-  return this.sanitizeEntity(updatedEntity);
-};
-
-  /**
-   * Delete entity (soft delete)
-   */
-  deleteEntity = async (uuid, req) => {
-    const entity = await Entity.findOne({ uuid });
-    if (!entity) {
-      throw new Error("ENTITY_NOT_FOUND");
+    // Check if entity with same registration number exists
+    const existingOrg = await Entity.findOne({ registration_number });
+    if (existingOrg) {
+      throw new Error("Entity with this registration number already exists");
+    }
+    //check if branch with same email exists
+    const existingBranch = await Branch.findOne({ email: branchFields.email });
+    if (existingBranch) {
+      throw new Error("Branch with this email already exists");
     }
 
-    // Check if any users are assigned to this entity
-    const usersWithEntity = await User.find({ "entities.entity_id": uuid });
-    if (usersWithEntity.length > 0) {
-      throw new Error("ENTITY_HAS_USERS");
+    // Create entity
+    const entity = await Entity.create({
+      name,
+      registration_number,
+      tax_id,
+      created_by: userId,
+      updated_by: userId,
+    });
+
+    // Create headquarters branch
+    const hq = await Branch.create({
+      entity_id: entity.id,
+      name: branchFields.branch_name || "Head Quarters",
+      is_headquarters: true,
+      email: branchFields.email,
+      phone: branchFields.phone,
+      website: branchFields.website,
+      address: branchFields.address,
+      city: branchFields.city,
+      state: branchFields.state,
+      country: branchFields.country,
+      zip_code: branchFields.zip_code,
+      currency: branchFields.currency || "GHS",
+      created_by: userId,
+      updated_by: userId,
+    });
+
+    // ========== ADD ENTITY AND BRANCH TO USER'S ENTITIES ==========
+    // Find the user
+    const user = await User.findOne({ id: userId });
+    if (user) {
+      // Check if entity already exists in user's entities
+      const orgExists = user.entities.some(e => e.entity_id === entity.id);
+      
+      if (!orgExists) {
+        // Add the entity and branch to user's entities
+        user.entities.push({
+          entity_id: entity.id,
+          branch_id: hq.id,
+          is_primary: user.entities.length === 0, // Make primary if first entity
+        });
+
+        // If this is the user's first entity, set as primary
+        if (user.entities.length === 1) {
+          user.primary_entity_id = entity.id;
+          user.primary_branch_id = hq.id;
+        }
+
+        user.updated_by = userId;
+        await user.save();
+
+        // Log activity for entity assignment
+        await logActivity({
+          user_id: userId,
+          user_name: userInfo.name || "System",
+          user_role: userInfo.role || "admin",
+          action: ActivityActions.ENTITY_ASSIGNED || "entity_assigned",
+          resource: "User",
+          resource_id: user.id,
+          description: `Entity ${entity.name} and branch ${hq.name} assigned to user ${user.name}`,
+          metadata: {
+            user_id: user.id,
+            user_name: user.name,
+            entity_id: entity.id,
+            entity_name: entity.name,
+            branch_id: hq.id,
+            branch_name: hq.name,
+            assigned_by: userId,
+          },
+        });
+      }
     }
 
-    // Soft delete
-    entity.is_active = false;
-    entity.updated_by = req.user?.uuid || null;
-    await entity.save();
-
-    // Log entity deletion
+    // Log activity for entity creation
     await logActivity({
-      user_id: req.user?._id || req.user?.uuid || null,
-      user_name: req.user?.name || "system",
-      user_role: req.user?.role || "system",
-      action: ActivityActions.ENTITY_DELETED,
-      description: `Entity deactivated: ${entity.name}`,
-      metadata: {
-        entity_id: entity.uuid,
-        entity_name: entity.name,
-        deleted_by: req.user?.email || "system",
+      user_id: userId,
+      user_name: userInfo.name || "System",
+      user_role: userInfo.role || "admin",
+      action: ActivityActions.ENTITY_CREATED,
+      resource: "Entity",
+      resource_id: entity.id,
+      description: `Created entity: ${entity.name} with headquarters branch`,
+      metadata: { 
+        entity_id: entity.id, 
+        branch_id: hq.id,
+        branch_name: hq.name,
       },
-      req,
-      status: "success",
     });
 
     return {
-      message: "Entity deactivated successfully",
-      entity: this.sanitizeEntity(entity),
+      ...entity.toSafeObject(),
+      branches: [hq.toSafeObject()],
     };
-  };
+  } catch (error) {
+    console.error('Error creating entity:', error);
+    throw error;
+  }
+}
 
   /**
-   * Permanently delete entity
+   * Create a new branch for an existing entity
    */
-  permanentlyDeleteEntity = async (uuid, req) => {
-    const entity = await Entity.findOne({ uuid });
-    if (!entity) {
-      throw new Error("ENTITY_NOT_FOUND");
+  static async createBranch(parentId, payload, userId, userInfo = {}) {
+    // Check if entity exists
+    const org = await Entity.findOne({ id: parentId });
+    if (!org) {
+      throw new Error("Entity not found");
     }
 
-    // Check if any users are assigned to this entity
-    const usersWithEntity = await User.find({ "entities.entity_id": uuid });
-    if (usersWithEntity.length > 0) {
-      throw new Error("ENTITY_HAS_USERS");
+    // Check if branch with same email exists
+    const existingBranch = await Branch.findOne({ email: payload.email });
+    if (existingBranch) {
+      throw new Error("Branch with this email already exists");
     }
 
-    // Remove entity from all users
-    await User.updateMany(
-      { "entities.entity_id": uuid },
-      { $pull: { entities: { entity_id: uuid } } }
-    );
-
-    // Remove entity
-    await entity.deleteOne();
-
-    // Log permanent deletion
-    await logActivity({
-      user_id: req.user?._id || req.user?.uuid || null,
-      user_name: req.user?.name || "system",
-      user_role: req.user?.role || "system",
-      action: ActivityActions.ENTITY_DELETED,
-      description: `Entity permanently deleted: ${entity.name}`,
-      metadata: {
-        entity_id: entity.uuid,
-        entity_name: entity.name,
-        deleted_by: req.user?.email || "system",
-        permanent: true,
-      },
-      req,
-      status: "success",
+    const branch = await Branch.create({
+      ...payload,
+      entity_id: parentId,
+      is_headquarters: false,
+      created_by: userId,
+      updated_by: userId,
     });
 
-    return { message: "Entity permanently deleted successfully" };
-  };
-
-  /**
-   * Toggle entity active status
-   */
-  toggleEntityActive = async (uuid, is_active, req) => {
-    const entity = await Entity.findOne({ uuid });
-    if (!entity) {
-      throw new Error("ENTITY_NOT_FOUND");
-    }
-
-    entity.is_active = is_active;
-    entity.updated_by = req.user?.uuid || null;
-    await entity.save();
-
+    // Log activity
     await logActivity({
-      user_id: req.user?._id || req.user?.uuid || null,
-      user_name: req.user?.name || "system",
-      user_role: req.user?.role || "system",
-      action: ActivityActions.ENTITY_UPDATED,
-      description: `Entity ${is_active ? "activated" : "deactivated"}: ${entity.name}`,
-      metadata: {
-        entity_id: entity.uuid,
-        entity_name: entity.name,
-        is_active,
-        updated_by: req.user?.email || "system",
-      },
-      req,
-      status: "success",
+      user_id: userId,
+      user_name: userInfo.name || "System",
+      user_role: userInfo.role || "admin",
+      action: ActivityActions.BRANCH_CREATED,
+      resource: "Branch",
+      resource_id: branch.id,
+      description: `Created branch: ${branch.name} for entity: ${org.name}`,
+      metadata: { entity_id: parentId, branch_id: branch.id },
     });
 
-    return this.sanitizeEntity(entity);
-  };
+    return branch.toSafeObject();
+  }
 
   /**
-   * Get users by entity
+   * Get all entitys with their branches (grouped)
    */
-  getEntityUsers = async (entityUuid, page = 1, limit = 10) => {
+  static async listEntitiesGrouped(filter = {}, page = 1, limit = 10) {
     const skip = (page - 1) * limit;
 
-    const entity = await Entity.findOne({ uuid: entityUuid });
-    if (!entity) {
-      throw new Error("ENTITY_NOT_FOUND");
-    }
-
-    const query = { "entities.entity_id": entityUuid };
-
-    const [users, total] = await Promise.all([
-      User.find(query)
-        .select("-password -reset_password_token -reset_password_expires")
+    // Get entitys with pagination
+    const [orgs, totalCount] = await Promise.all([
+      Entity.find(filter)
         .sort({ created_at: -1 })
         .skip(skip)
-        .limit(limit),
-      User.countDocuments(query),
+        .limit(limit)
+        .lean(),
+      Entity.countDocuments(filter),
     ]);
 
-    const userList = users.map((u) => ({
-      uuid: u.uuid,
-      name: u.name,
-      email: u.email,
-      role: u.role,
-      entity_role: u.entities.find((e) => e.entity_id === entityUuid)?.role || "member",
-      is_primary: u.entities.find((e) => e.entity_id === entityUuid)?.is_primary || false,
-      joined_at: u.entities.find((e) => e.entity_id === entityUuid)?.joined_at,
-      is_active: u.is_active,
-      verified: u.verified,
-      last_login: u.last_login,
-      created_at: u.created_at,
+    if (orgs.length === 0) {
+      return {
+        results: [],
+        pagination: {
+          count: 0,
+          total_pages: 0,
+          current_page: page,
+          limit: limit,
+        },
+      };
+    }
+
+    const orgIds = orgs.map((o) => o.id);
+
+    // Get all branches for these entitys
+    const branches = await Branch.find({ entity_id: { $in: orgIds } }).lean();
+
+    // Group branches by entity
+    const branchesByOrg = branches.reduce((acc, b) => {
+      if (!acc[b.entity_id]) acc[b.entity_id] = [];
+      acc[b.entity_id].push(b);
+      return acc;
+    }, {});
+
+    const results = orgs.map((org) => ({
+      ...org,
+      branches: branchesByOrg[org.id] || [],
     }));
 
+    const totalPages = Math.ceil(totalCount / limit);
+
     return {
-      users: userList,
-      count: total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
+      results,
+      pagination: {
+        count: totalCount,
+        total_pages: totalPages,
+        current_page: page,
+        limit: limit,
+        has_next: page < totalPages,
+        has_previous: page > 1,
+      },
     };
-  };
+  }
 
   /**
-   * Get entity statistics
+   * Get a single entity (entity or branch) by ID
    */
-  getEntityStats = async () => {
-    const [
-      totalEntities,
-      activeEntities,
-      inactiveEntities,
-      entityByCountry,
-      entityByBranch,
-    ] = await Promise.all([
-      Entity.countDocuments(),
-      Entity.countDocuments({ is_active: true }),
-      Entity.countDocuments({ is_active: false }),
-      Entity.aggregate([
-        { $match: { country: { $ne: "" } } },
-        { $group: { _id: "$country", count: { $sum: 1 } } },
-        { $sort: { count: -1 } },
-        { $limit: 10 },
-      ]),
-      Entity.aggregate([
-        { $group: { _id: "$branch", count: { $sum: 1 } } },
-        { $sort: { count: -1 } },
-      ]),
+  static async getEntityById(id) {
+    // Try entity first
+    const org = await Entity.findOne({ id }).lean();
+    if (org) {
+      const branches = await Branch.find({ entity_id: org.id }).lean();
+      return {
+        type: "entity",
+        data: org,
+        branches: branches,
+      };
+    }
+
+    // Try branch
+    const branch = await Branch.findOne({ id }).lean();
+    if (branch) {
+      // Get parent entity info
+      const parentOrg = await Entity.findOne({ id: branch.entity_id }).lean();
+      return {
+        type: "branch",
+        data: branch,
+        parent_entity: parentOrg,
+      };
+    }
+
+    return null;
+  }
+
+  /**
+   * Update entity
+   */
+  static async updateEntity(id, payload, userId, userInfo = {}) {
+    const entity = await Entity.findOne({ id });
+    if (!entity) {
+      throw new Error("Entity not found");
+    }
+
+    const updated = await Entity.findOneAndUpdate(
+      { id },
+      { ...payload, updated_by: userId },
+      { new: true, runValidators: true }
+    );
+
+    // Log activity
+    await logActivity({
+      user_id: userId,
+      user_name: userInfo.name || "System",
+      user_role: userInfo.role || "admin",
+      action: ActivityActions.ENTITY_UPDATED,
+      resource: "Entity",
+      resource_id: id,
+      description: `Updated entity: ${entity.name}`,
+      metadata: { changes: payload },
+    });
+
+    return updated.toSafeObject();
+  }
+
+  /**
+   * Update branch
+   */
+  static async updateBranch(id, payload, userId, userInfo = {}) {
+    const branch = await Branch.findOne({ id });
+    if (!branch) {
+      throw new Error("Branch not found");
+    }
+
+    // Prevent changing headquarters flag if it's the HQ
+    if (branch.is_headquarters && payload.is_headquarters === false) {
+      throw new Error("Cannot change headquarters flag. Delete the entity instead.");
+    }
+
+    const updated = await Branch.findOneAndUpdate(
+      { id },
+      { ...payload, updated_by: userId },
+      { new: true, runValidators: true }
+    );
+
+    // Log activity
+    await logActivity({
+      user_id: userId,
+      user_name: userInfo.name || "System",
+      user_role: userInfo.role || "admin",
+      action: ActivityActions.BRANCH_UPDATED,
+      resource: "Branch",
+      resource_id: id,
+      description: `Updated branch: ${branch.name}`,
+      metadata: { changes: payload },
+    });
+
+    return updated.toSafeObject();
+  }
+
+  /**
+   * Delete entity (cascades to branches)
+   */
+  static async deleteEntity(id, userId, userInfo = {}) {
+    const entity = await Entity.findOne({ id });
+    if (!entity) {
+      throw new Error("Entity not found");
+    }
+
+    // Delete all branches
+    await Branch.deleteMany({ entity_id: id });
+
+    // Delete entity
+    const result = await Entity.deleteOne({ id });
+
+    // Log activity
+    await logActivity({
+      user_id: userId,
+      user_name: userInfo.name || "System",
+      user_role: userInfo.role || "admin",
+      action: ActivityActions.ENTITY_DELETED,
+      resource: "Entity",
+      resource_id: id,
+      description: `Deleted entity: ${entity.name} with all branches`,
+      metadata: { entity_name: entity.name },
+    });
+
+    return result.deletedCount > 0;
+  }
+
+  /**
+   * Delete branch (prevent deletion of headquarters)
+   */
+  static async deleteBranch(id, userId, userInfo = {}) {
+    const branch = await Branch.findOne({ id });
+    if (!branch) {
+      throw new Error("Branch not found");
+    }
+
+    if (branch.is_headquarters) {
+      throw new Error("Cannot delete headquarters branch. Delete the entity instead.");
+    }
+
+    const result = await Branch.deleteOne({ id });
+
+    // Log activity
+    await logActivity({
+      user_id: userId,
+      user_name: userInfo.name || "System",
+      user_role: userInfo.role || "admin",
+      action: ActivityActions.BRANCH_DELETED,
+      resource: "Branch",
+      resource_id: id,
+      description: `Deleted branch: ${branch.name}`,
+      metadata: { branch_name: branch.name, entity_id: branch.entity_id },
+    });
+
+    return result.deletedCount > 0;
+  }
+
+  /**
+   * Toggle entity status
+   */
+  static async toggleEntityStatus(id, userId, userInfo = {}) {
+    const entity = await Entity.findOne({ id });
+    if (!entity) {
+      throw new Error("Entity not found");
+    }
+
+    const updated = await Entity.findOneAndUpdate(
+      { id },
+      { is_active: !entity.is_active, updated_by: userId },
+      { new: true }
+    );
+
+    await logActivity({
+      user_id: userId,
+      user_name: userInfo.name || "System",
+      user_role: userInfo.role || "admin",
+      action: ActivityActions.ENTITY_UPDATED,
+      resource: "Entity",
+      resource_id: id,
+      description: `${entity.is_active ? 'Deactivated' : 'Activated'} entity: ${entity.name}`,
+      metadata: { new_status: updated.is_active },
+    });
+
+    return updated.toSafeObject();
+  }
+
+  /**
+   * Toggle branch status
+   */
+  static async toggleBranchStatus(id, userId, userInfo = {}) {
+    const branch = await Branch.findOne({ id });
+    if (!branch) {
+      throw new Error("Branch not found");
+    }
+
+    const updated = await Branch.findOneAndUpdate(
+      { id },
+      { is_active: !branch.is_active, updated_by: userId },
+      { new: true }
+    );
+
+    await logActivity({
+      user_id: userId,
+      user_name: userInfo.name || "System",
+      user_role: userInfo.role || "admin",
+      action: ActivityActions.BRANCH_UPDATED,
+      resource: "Branch",
+      resource_id: id,
+      description: `${branch.is_active ? 'Deactivated' : 'Activated'} branch: ${branch.name}`,
+      metadata: { new_status: updated.is_active },
+    });
+
+    return updated.toSafeObject();
+  }
+
+  /**
+   * Get all branches for an entity
+   */
+  static async getEntityBranches(entityId, filter = {}) {
+    const entity = await Entity.findOne({ id: entityId });
+    if (!entity) {
+      throw new Error("Entity not found");
+    }
+
+    const branches = await Branch.find({
+      entity_id: entityId,
+      ...filter,
+    }).sort({ is_headquarters: -1, created_at: 1 });
+
+    return branches.map((b) => b.toSafeObject());
+  }
+
+  /**
+   * Search entitys and branches
+   */
+  static async search(query, page = 1, limit = 10) {
+    const searchRegex = new RegExp(query, "i");
+    const skip = (page - 1) * limit;
+
+    const [entitys, branches] = await Promise.all([
+      Entity.find({
+        $or: [{ name: searchRegex }, { registration_number: searchRegex }],
+      })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Branch.find({
+        $or: [{ name: searchRegex }, { email: searchRegex }, { city: searchRegex }],
+      })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
     ]);
 
     return {
-      total: totalEntities,
-      active: activeEntities,
-      inactive: inactiveEntities,
-      by_country: entityByCountry.map(item => ({
-        country: item._id || 'Unknown',
-        count: item.count || 0
-      })),
-      by_branch: entityByBranch.map(item => ({
-        branch: item._id || 'Unknown',
-        count: item.count || 0
-      })),
+      entitys,
+      branches,
+      total: entitys.length + branches.length,
     };
-  };
-
-  /**
-   * Sanitize entity object
-   */
-/**
- * Sanitize entity object
- */
-sanitizeEntity(entity) {
-  const entityObj = entity.toObject ? entity.toObject() : entity;
-  
-  // Handle metadata properly if it's a Map
-  let metadata = entityObj.metadata || {};
-  if (metadata instanceof Map) {
-    metadata = Object.fromEntries(metadata);
   }
-  
-  return {
-    uuid: entityObj.uuid,
-    name: entityObj.name,
-    email: entityObj.email,
-    phone: entityObj.phone,
-    website: entityObj.website,
-    address: entityObj.address,
-    city: entityObj.city,
-    state: entityObj.state,
-    country: entityObj.country,
-    zip_code: entityObj.zip_code,
-    registration_number: entityObj.registration_number,
-    tax_id: entityObj.tax_id,
-    branch: entityObj.branch,
-    currency: entityObj.currency || "GHS",
-    is_active: entityObj.is_active,
-    is_system_entity: entityObj.is_system_entity || false,
-    settings: entityObj.settings || {},
-    metadata: metadata, // Use the processed metadata
-    created_at: entityObj.created_at,
-    updated_at: entityObj.updated_at,
-  };
-}
 }
 
-module.exports = new EntityService();
+module.exports = EntityService;

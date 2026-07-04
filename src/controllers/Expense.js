@@ -12,7 +12,13 @@ class ExpenseController {
   getExpenses = async (req, res) => {
     try {
       const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
+      }
+
       const {
+        branch_id,
         search,
         category,
         status,
@@ -27,7 +33,8 @@ class ExpenseController {
       } = req.query;
 
       const filters = {
-        entity_id: entityId,
+        entity_id: entityId, // From header
+        branch_id, // Optional - if not provided, returns all branches
         search,
         category,
         status,
@@ -46,7 +53,6 @@ class ExpenseController {
 
       const result = await ExpenseService.getExpenses(filters, pagination);
 
-      // Generate pagination links
       const baseUrl = `${req.protocol}://${req.get('host')}${req.baseUrl}${req.path}`;
       const paginationLinks = Pagination.generatePaginationResponse(
         result.expenses,
@@ -62,25 +68,29 @@ class ExpenseController {
         "Expenses retrieved successfully",
         paginationLinks
       );
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * GET /api/expenses/:uuid
-   * Get expense by UUID
+   * GET /api/expenses/:id
+   * Get expense by ID
    */
-  getExpenseByUuid = async (req, res) => {
+  getExpenseById = async (req, res) => {
     try {
-      const { uuid } = req.params;
+      const { id } = req.params;
       const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
+      }
 
-      const expense = await ExpenseService.getExpenseByUuid(uuid, entityId);
+      const expense = await ExpenseService.getExpenseById(id, entityId);
 
       const response = new ApiResponse(expense, "Expense retrieved successfully");
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
@@ -89,68 +99,98 @@ class ExpenseController {
   /**
    * POST /api/expenses
    * Create a new expense
+   * Frontend sends: X-Entity header + { branch_id, title, amount, category, ... }
    */
   createExpense = async (req, res) => {
     try {
       const { body, user } = req;
-      const expense = await ExpenseService.createExpense(body, user, req);
+      const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
+      }
+
+      // Validate branch_id is provided
+      if (!body.branch_id) {
+        throw new Error('BRANCH_ID_REQUIRED');
+      }
+
+      const expense = await ExpenseService.createExpense({
+        ...body,
+        entity_id: entityId // Add entity_id from header
+      }, user);
 
       const response = new ApiResponse(expense, "Expense created successfully");
-      return res.json(response);
+      return res.status(201).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * PUT /api/expenses/:uuid
+   * PUT /api/expenses/:id
    * Update expense
    */
   updateExpense = async (req, res) => {
     try {
-      const { uuid } = req.params;
+      const { id } = req.params;
       const { body, user } = req;
+      const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
+      }
 
-      const expense = await ExpenseService.updateExpense(uuid, body, user, req);
+      const expense = await ExpenseService.updateExpense(id, body, user, entityId);
 
       const response = new ApiResponse(expense, "Expense updated successfully");
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * PATCH /api/expenses/:uuid/pay
+   * PATCH /api/expenses/:id/pay
    * Mark expense as paid
    */
   markExpenseAsPaid = async (req, res) => {
     try {
-      const { uuid } = req.params;
+      const { id } = req.params;
       const { user } = req;
+      const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
+      }
 
-      const expense = await ExpenseService.markExpenseAsPaid(uuid, user, req);
+      const expense = await ExpenseService.markExpenseAsPaid(id, user, entityId);
 
       const response = new ApiResponse(expense, "Expense marked as paid successfully");
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * DELETE /api/expenses/:uuid
-   * Delete expense
+   * DELETE /api/expenses/:id
+   * Delete expense (only pending)
    */
   deleteExpense = async (req, res) => {
     try {
-      const { uuid } = req.params;
+      const { id } = req.params;
       const { user } = req;
+      const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
+      }
 
-      const result = await ExpenseService.deleteExpense(uuid, user, req);
+      const result = await ExpenseService.deleteExpense(id, user, entityId);
 
       const response = new ApiResponse(null, result.message || "Expense deleted successfully");
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
@@ -162,29 +202,25 @@ class ExpenseController {
    */
   getExpenseStats = async (req, res) => {
     try {
-      const { start_date, end_date, entity_id } = req.query;
-
-      // IMPORTANT: Get entity ID from the request
-      // If entity_id is provided in query, use it, otherwise use getCurrentEntity
-      let entityId = entity_id || getCurrentEntity(req);
-
-      // If entity_id is 'ALL_ENTITIES' and user is admin, set to null (all entities)
-      const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
-      if (entityId === 'ALL_ENTITIES' && isAdmin) {
-        entityId = null;
+      const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
       }
 
-      // Build date filters
-      const dateFilter = {};
-      if (start_date) dateFilter.start_date = start_date;
-      if (end_date) dateFilter.end_date = end_date;
+      const { branch_id, start_date, end_date } = req.query;
 
-      console.log('Fetching stats with entityId:', entityId); // Debug log
+      const filters = {
+        entity_id: entityId,
+        branch_id,
+        start_date,
+        end_date,
+      };
 
-      const stats = await ExpenseService.getExpenseStats(entityId, dateFilter);
+      const stats = await ExpenseService.getExpenseStats(filters);
 
       const response = new ApiResponse(stats, "Expense statistics retrieved successfully");
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
@@ -196,27 +232,25 @@ class ExpenseController {
    */
   getExpenseCategoryBreakdown = async (req, res) => {
     try {
-      const { start_date, end_date, entity_id } = req.query;
-
-      // IMPORTANT: Get entity ID from the request
-      let entityId = entity_id || getCurrentEntity(req);
-
-      const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
-      if (entityId === 'ALL_ENTITIES' && isAdmin) {
-        entityId = null;
+      const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
       }
 
-      // Build date filters
-      const dateFilter = {};
-      if (start_date) dateFilter.start_date = start_date;
-      if (end_date) dateFilter.end_date = end_date;
+      const { branch_id, start_date, end_date } = req.query;
 
-      console.log('Fetching category breakdown with entityId:', entityId); // Debug log
+      const filters = {
+        entity_id: entityId,
+        branch_id,
+        start_date,
+        end_date,
+      };
 
-      const breakdown = await ExpenseService.getExpenseCategoryBreakdown(entityId, dateFilter);
+      const breakdown = await ExpenseService.getExpenseCategoryBreakdown(filters);
 
       const response = new ApiResponse(breakdown, "Expense category breakdown retrieved successfully");
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
@@ -228,27 +262,25 @@ class ExpenseController {
    */
   getExpenseStatusBreakdown = async (req, res) => {
     try {
-      const { start_date, end_date, entity_id } = req.query;
-
-      // IMPORTANT: Get entity ID from the request
-      let entityId = entity_id || getCurrentEntity(req);
-
-      const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
-      if (entityId === 'ALL_ENTITIES' && isAdmin) {
-        entityId = null;
+      const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
       }
 
-      // Build date filters
-      const dateFilter = {};
-      if (start_date) dateFilter.start_date = start_date;
-      if (end_date) dateFilter.end_date = end_date;
+      const { branch_id, start_date, end_date } = req.query;
 
-      console.log('Fetching status breakdown with entityId:', entityId); // Debug log
+      const filters = {
+        entity_id: entityId,
+        branch_id,
+        start_date,
+        end_date,
+      };
 
-      const breakdown = await ExpenseService.getExpenseStatusBreakdown(entityId, dateFilter);
+      const breakdown = await ExpenseService.getExpenseStatusBreakdown(filters);
 
       const response = new ApiResponse(breakdown, "Expense status breakdown retrieved successfully");
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
@@ -263,7 +295,7 @@ class ExpenseController {
       const options = await ExpenseService.getExpenseOptions();
 
       const response = new ApiResponse(options, "Expense options retrieved successfully");
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
@@ -276,12 +308,16 @@ class ExpenseController {
     console.error('Expense Controller Error:', error);
 
     const errorMap = {
+      'ENTITY_ID_REQUIRED': { status: 400, message: 'Entity ID is required. Please provide X-Entity header' },
+      'BRANCH_ID_REQUIRED': { status: 400, message: 'Branch ID is required' },
+      'TITLE_REQUIRED': { status: 400, message: 'Title is required' },
+      'AMOUNT_REQUIRED': { status: 400, message: 'Amount is required and must be greater than 0' },
+      'CATEGORY_REQUIRED': { status: 400, message: 'Category is required' },
       'EXPENSE_NOT_FOUND': { status: 404, message: 'Expense not found' },
       'EXPENSE_NOT_EDITABLE': { status: 400, message: 'Expense cannot be edited in its current status' },
       'EXPENSE_NOT_PAYABLE': { status: 400, message: 'Expense cannot be marked as paid in its current status' },
       'EXPENSE_NOT_DELETABLE': { status: 400, message: 'Expense cannot be deleted in its current status' },
       'INVALID_STATUS_TRANSITION': { status: 400, message: 'Invalid status transition. Only pending -> paid is allowed' },
-      'ENTITY_ID_REQUIRED': { status: 400, message: 'Entity ID is required' },
     };
 
     // Check for MongoDB validation error

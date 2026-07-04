@@ -7,7 +7,7 @@ const MODULE_REGISTRY = [
   { name: 'Auth',         path: path.join(ROUTES_DIR, 'Auth'),         mountPath: '/api/auth'          },
   { name: 'Gmail',        path: path.join(ROUTES_DIR, 'Gmail'),        mountPath: '/api/gmail'         },
   { name: 'ActivityLogs', path: path.join(ROUTES_DIR, 'ActivityLogs'), mountPath: '/api/activity-logs' },
-  { name: 'Entity',       path: path.join(ROUTES_DIR, 'Entity'),       mountPath: '/api/entities'      },
+  { name: 'Entity',       path: path.join(ROUTES_DIR, 'Entity'),       mountPath: '/api/entities' },
   { name: 'Inventory',    path: path.join(ROUTES_DIR, 'Inventory'),    mountPath: '/api/inventory'     },
   { name: 'Invoice',      path: path.join(ROUTES_DIR, 'Invoice'),      mountPath: '/api/invoices'      },
   { name: 'User',         path: path.join(ROUTES_DIR, 'User'),         mountPath: '/api/users'         },

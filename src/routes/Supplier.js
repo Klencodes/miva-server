@@ -10,9 +10,9 @@ router.use(authenticate);
 router.get('/', SupplierController.getSuppliers.bind(SupplierController));
 router.get('/stats', SupplierController.getSupplierStats.bind(SupplierController));
 router.post('/bulk-import', SupplierController.bulkImportSuppliers.bind(SupplierController));
-router.get('/:uuid', SupplierController.getSupplierByUuid.bind(SupplierController));
+router.get('/:id', SupplierController.getSupplierById.bind(SupplierController));
 router.post('/', SupplierController.createSupplier.bind(SupplierController));
-router.put('/:uuid', SupplierController.updateSupplier.bind(SupplierController));
-router.delete('/:uuid', SupplierController.deleteSupplier.bind(SupplierController));
+router.put('/:id', SupplierController.updateSupplier.bind(SupplierController));
+router.delete('/:id', SupplierController.deleteSupplier.bind(SupplierController));
 
 module.exports = router;

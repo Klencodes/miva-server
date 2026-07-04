@@ -1,353 +1,245 @@
 // controllers/dashboardController.js
 const DashboardService = require('../services/Dashboard');
-const { ApiResponse, ErrorResponse } = require('../utils/response'); // Adjust path as needed
+const { getCurrentEntity } = require('../middleware/auth');
+const { ApiResponse, ErrorResponse } = require('../utils/response');
 
 class DashboardController {
   /**
+   * GET /api/dashboard/stats
    * Get dashboard statistics
-   * entity_id comes from query params
-   * - Admin can send entity_id: 'ALL_ENTITIES' to get all
-   * - Admin can send specific entity_id to get that entity
-   * - Non-admin users can also pass entity_id in params
-   * - If no entity_id provided, fallback to primary_entity_id
+   * X-Entity header can be:
+   *   - Specific entity ID: returns stats for that entity
+   *   - 'ALL_ENTITIES': returns stats for all entities (admin only)
    */
   getDashboardStats = async (req, res) => {
     try {
-      const { date_from, date_to, entity_id } = req.query;
+      const entityId = getCurrentEntity(req);
+      const { date_from, date_to, branch_id } = req.query;
       
-      // Build filters object with proper date handling
+      // Build filters object
       const filters = {};
       if (date_from) filters.date_from = date_from;
       if (date_to) filters.date_to = date_to;
+      if (branch_id) filters.branch_id = branch_id;
 
-      // Determine which entity to use
-      let entityId = null;
+      // Check if ALL_ENTITIES
+      const isAllEntities = entityId === 'ALL_ENTITIES';
       const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
       
-      if (entity_id === 'ALL_ENTITIES') {
-        // Only admin can see ALL_ENTITIES
-        if (isAdmin) {
-          entityId = null; // null = all entities
-        } else {
-          // Non-admin cannot see ALL_ENTITIES, use their primary entity
-          entityId = req.user?.primary_entity_id || null;
-        }
-      } else if (entity_id && entity_id !== '') {
-        // User can pass specific entity_id (both admin and non-admin)
-        entityId = entity_id;
-      } else {
-        // Fallback to user's primary entity
-        entityId = req.user?.primary_entity_id || null;
+      // Only admin can see ALL_ENTITIES
+      if (isAllEntities && !isAdmin) {
+        throw new Error('UNAUTHORIZED_ALL_ENTITIES');
       }
+
+      const stats = await DashboardService.getDashboardStats(
+        isAllEntities ? null : entityId,
+        filters,
+        req.user
+      );
       
-      const stats = await DashboardService.getDashboardStats(entityId, filters, req);
-      
-      const response = new ApiResponse(stats, "Dashboard statistics retrieved successfully");
-      return res.json(response);
+      const response = new ApiResponse(
+        stats,
+        "Dashboard statistics retrieved successfully"
+      );
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
-  getInventoryStats = async (req, res) => {
-    try {
-      const { date_from, date_to, entity_id } = req.query;
-      
-      const filters = {};
-      if (date_from) filters.date_from = date_from;
-      if (date_to) filters.date_to = date_to;
-
-      const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
-      let entityId = null;
-      
-      if (entity_id === 'ALL_ENTITIES') {
-        if (isAdmin) {
-          entityId = null;
-        } else {
-          entityId = req.user?.primary_entity_id || null;
-        }
-      } else if (entity_id && entity_id !== '') {
-        entityId = entity_id;
-      } else {
-        entityId = req.user?.primary_entity_id || null;
-      }
-      
-      const stats = await DashboardService.getInventoryStats(entityId, filters);
-      const response = new ApiResponse(stats, "Inventory statistics retrieved successfully");
-      return res.json(response);
-    } catch (error) { 
-      return this.handleError(error, res); 
-    }
-  };
-
-  getInvoiceStats = async (req, res) => {
-    try {
-      const { date_from, date_to, entity_id } = req.query;
-      
-      const filters = {};
-      if (date_from) filters.date_from = date_from;
-      if (date_to) filters.date_to = date_to;
-
-      const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
-      let entityId = null;
-      
-      if (entity_id === 'ALL_ENTITIES') {
-        if (isAdmin) {
-          entityId = null;
-        } else {
-          entityId = req.user?.primary_entity_id || null;
-        }
-      } else if (entity_id && entity_id !== '') {
-        entityId = entity_id;
-      } else {
-        entityId = req.user?.primary_entity_id || null;
-      }
-      
-      const stats = await DashboardService.getInvoiceStats(entityId, filters);
-      const response = new ApiResponse(stats, "Invoice statistics retrieved successfully");
-      return res.json(response);
-    } catch (error) { 
-      return this.handleError(error, res); 
-    }
-  };
-
+  /**
+   * GET /api/dashboard/weekly-sales
+   * Get weekly sales data
+   */
   getWeeklySales = async (req, res) => {
     try {
-      const { date_from, date_to, entity_id } = req.query;
+      const entityId = getCurrentEntity(req);
+      const { date_from, date_to, branch_id } = req.query;
       
       const filters = {};
       if (date_from) filters.date_from = date_from;
       if (date_to) filters.date_to = date_to;
+      if (branch_id) filters.branch_id = branch_id;
 
+      const isAllEntities = entityId === 'ALL_ENTITIES';
       const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
-      let entityId = null;
       
-      if (entity_id === 'ALL_ENTITIES') {
-        if (isAdmin) {
-          entityId = null;
-        } else {
-          entityId = req.user?.primary_entity_id || null;
-        }
-      } else if (entity_id && entity_id !== '') {
-        entityId = entity_id;
-      } else {
-        entityId = req.user?.primary_entity_id || null;
+      if (isAllEntities && !isAdmin) {
+        throw new Error('UNAUTHORIZED_ALL_ENTITIES');
       }
+
+      const data = await DashboardService.getWeeklySales(
+        isAllEntities ? null : entityId,
+        filters
+      );
       
-      const sales = await DashboardService.getWeeklySales(entityId, filters);
-      const response = new ApiResponse(sales, "Weekly sales retrieved successfully");
-      return res.json(response);
-    } catch (error) { 
-      return this.handleError(error, res); 
+      const response = new ApiResponse(data, "Weekly sales retrieved successfully");
+      return res.status(200).json(response);
+    } catch (error) {
+      return this.handleError(error, res);
     }
   };
 
+  /**
+   * GET /api/dashboard/top-selling
+   * Get top selling items
+   */
   getTopSelling = async (req, res) => {
     try {
-      const { limit = 5, date_from, date_to, entity_id } = req.query;
+      const entityId = getCurrentEntity(req);
+      const { limit = 5, date_from, date_to, branch_id } = req.query;
       
       const filters = {};
       if (date_from) filters.date_from = date_from;
       if (date_to) filters.date_to = date_to;
+      if (branch_id) filters.branch_id = branch_id;
 
+      const isAllEntities = entityId === 'ALL_ENTITIES';
       const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
-      let entityId = null;
       
-      if (entity_id === 'ALL_ENTITIES') {
-        if (isAdmin) {
-          entityId = null;
-        } else {
-          entityId = req.user?.primary_entity_id || null;
-        }
-      } else if (entity_id && entity_id !== '') {
-        entityId = entity_id;
-      } else {
-        entityId = req.user?.primary_entity_id || null;
+      if (isAllEntities && !isAdmin) {
+        throw new Error('UNAUTHORIZED_ALL_ENTITIES');
       }
+
+      const data = await DashboardService.getTopSellingItems(
+        isAllEntities ? null : entityId,
+        parseInt(limit),
+        filters
+      );
       
-      const items = await DashboardService.getTopSellingItems(entityId, parseInt(limit), filters);
-      const response = new ApiResponse(items, "Top selling items retrieved successfully");
-      return res.json(response);
-    } catch (error) { 
-      return this.handleError(error, res); 
+      const response = new ApiResponse(data, "Top selling items retrieved successfully");
+      return res.status(200).json(response);
+    } catch (error) {
+      return this.handleError(error, res);
     }
   };
 
-  getRecentTransactions = async (req, res) => {
-    try {
-      const { limit = 10, date_from, date_to, entity_id } = req.query;
-      
-      const filters = {};
-      if (date_from) filters.date_from = date_from;
-      if (date_to) filters.date_to = date_to;
-
-      const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
-      let entityId = null;
-      
-      if (entity_id === 'ALL_ENTITIES') {
-        if (isAdmin) {
-          entityId = null;
-        } else {
-          entityId = req.user?.primary_entity_id || null;
-        }
-      } else if (entity_id && entity_id !== '') {
-        entityId = entity_id;
-      } else {
-        entityId = req.user?.primary_entity_id || null;
-      }
-      
-      const transactions = await DashboardService.getRecentTransactions(entityId, parseInt(limit), filters);
-      const response = new ApiResponse(transactions, "Recent transactions retrieved successfully");
-      return res.json(response);
-    } catch (error) { 
-      return this.handleError(error, res); 
-    }
-  };
-
-  getMonthlyRevenue = async (req, res) => {
-    try {
-      const { months = 12, date_from, date_to, entity_id } = req.query;
-      
-      const filters = {};
-      if (date_from) filters.date_from = date_from;
-      if (date_to) filters.date_to = date_to;
-
-      const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
-      let entityId = null;
-      
-      if (entity_id === 'ALL_ENTITIES') {
-        if (isAdmin) {
-          entityId = null;
-        } else {
-          entityId = req.user?.primary_entity_id || null;
-        }
-      } else if (entity_id && entity_id !== '') {
-        entityId = entity_id;
-      } else {
-        entityId = req.user?.primary_entity_id || null;
-      }
-      
-      const revenue = await DashboardService.getMonthlyRevenue(entityId, parseInt(months), filters);
-      const response = new ApiResponse(revenue, "Monthly revenue retrieved successfully");
-      return res.json(response);
-    } catch (error) { 
-      return this.handleError(error, res); 
-    }
-  };
-
-  getCustomerStats = async (req, res) => {
-    try {
-      const { date_from, date_to, entity_id } = req.query;
-      
-      const filters = {};
-      if (date_from) filters.date_from = date_from;
-      if (date_to) filters.date_to = date_to;
-
-      const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
-      let entityId = null;
-      
-      if (entity_id === 'ALL_ENTITIES') {
-        if (isAdmin) {
-          entityId = null;
-        } else {
-          entityId = req.user?.primary_entity_id || null;
-        }
-      } else if (entity_id && entity_id !== '') {
-        entityId = entity_id;
-      } else {
-        entityId = req.user?.primary_entity_id || null;
-      }
-      
-      const stats = await DashboardService.getCustomerStats(entityId, filters);
-      const response = new ApiResponse(stats, "Customer statistics retrieved successfully");
-      return res.json(response);
-    } catch (error) { 
-      return this.handleError(error, res); 
-    }
-  };
-
+  /**
+   * GET /api/dashboard/inventory-by-type
+   * Get inventory breakdown by type
+   */
   getInventoryByType = async (req, res) => {
     try {
-      const { entity_id } = req.query;
+      const entityId = getCurrentEntity(req);
+      const { branch_id } = req.query;
+      
+      const filters = {};
+      if (branch_id) filters.branch_id = branch_id;
 
+      const isAllEntities = entityId === 'ALL_ENTITIES';
       const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
-      let entityId = null;
       
-      if (entity_id === 'ALL_ENTITIES') {
-        if (isAdmin) {
-          entityId = null;
-        } else {
-          entityId = req.user?.primary_entity_id || null;
-        }
-      } else if (entity_id && entity_id !== '') {
-        entityId = entity_id;
-      } else {
-        entityId = req.user?.primary_entity_id || null;
+      if (isAllEntities && !isAdmin) {
+        throw new Error('UNAUTHORIZED_ALL_ENTITIES');
       }
+
+      const data = await DashboardService.getInventoryByType(
+        isAllEntities ? null : entityId,
+        filters
+      );
       
-      const types = await DashboardService.getInventoryByType(entityId);
-      const response = new ApiResponse(types, "Inventory by type retrieved successfully");
-      return res.json(response);
-    } catch (error) { 
-      return this.handleError(error, res); 
+      const response = new ApiResponse(data, "Inventory by type retrieved successfully");
+      return res.status(200).json(response);
+    } catch (error) {
+      return this.handleError(error, res);
     }
   };
 
-  getLowStockCount = async (req, res) => {
+  /**
+   * GET /api/dashboard/low-stock
+   * Get low stock count
+   */
+  getLowStock = async (req, res) => {
     try {
-      const { entity_id } = req.query;
+      const entityId = getCurrentEntity(req);
+      const { branch_id } = req.query;
+      
+      const filters = {};
+      if (branch_id) filters.branch_id = branch_id;
 
+      const isAllEntities = entityId === 'ALL_ENTITIES';
       const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
-      let entityId = null;
       
-      if (entity_id === 'ALL_ENTITIES') {
-        if (isAdmin) {
-          entityId = null;
-        } else {
-          entityId = req.user?.primary_entity_id || null;
-        }
-      } else if (entity_id && entity_id !== '') {
-        entityId = entity_id;
-      } else {
-        entityId = req.user?.primary_entity_id || null;
+      if (isAllEntities && !isAdmin) {
+        throw new Error('UNAUTHORIZED_ALL_ENTITIES');
       }
+
+      const data = await DashboardService.getLowStockCount(
+        isAllEntities ? null : entityId,
+        filters
+      );
       
-      const count = await DashboardService.getLowStockCount(entityId);
-      const response = new ApiResponse(count, "Low stock count retrieved successfully");
-      return res.json(response);
-    } catch (error) { 
-      return this.handleError(error, res); 
+      const response = new ApiResponse(data, "Low stock count retrieved successfully");
+      return res.status(200).json(response);
+    } catch (error) {
+      return this.handleError(error, res);
     }
   };
 
-  getInvoiceStatusBreakdown = async (req, res) => {
+  /**
+   * GET /api/dashboard/monthly-revenue
+   * Get monthly revenue trend
+   */
+  getMonthlyRevenue = async (req, res) => {
     try {
-      const { date_from, date_to, entity_id } = req.query;
+      const entityId = getCurrentEntity(req);
+      const { months = 12, date_from, date_to, branch_id } = req.query;
       
       const filters = {};
       if (date_from) filters.date_from = date_from;
       if (date_to) filters.date_to = date_to;
+      if (branch_id) filters.branch_id = branch_id;
 
+      const isAllEntities = entityId === 'ALL_ENTITIES';
       const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
-      let entityId = null;
       
-      if (entity_id === 'ALL_ENTITIES') {
-        if (isAdmin) {
-          entityId = null;
-        } else {
-          entityId = req.user?.primary_entity_id || null;
-        }
-      } else if (entity_id && entity_id !== '') {
-        entityId = entity_id;
-      } else {
-        entityId = req.user?.primary_entity_id || null;
+      if (isAllEntities && !isAdmin) {
+        throw new Error('UNAUTHORIZED_ALL_ENTITIES');
       }
+
+      const data = await DashboardService.getMonthlyRevenue(
+        isAllEntities ? null : entityId,
+        parseInt(months),
+        filters
+      );
       
-      const breakdown = await DashboardService.getInvoiceStatusBreakdown(entityId, filters);
-      const response = new ApiResponse(breakdown, "Invoice status breakdown retrieved successfully");
-      return res.json(response);
-    } catch (error) { 
-      return this.handleError(error, res); 
+      const response = new ApiResponse(data, "Monthly revenue retrieved successfully");
+      return res.status(200).json(response);
+    } catch (error) {
+      return this.handleError(error, res);
+    }
+  };
+
+  /**
+   * GET /api/dashboard/customer-stats
+   * Get customer statistics
+   */
+  getCustomerStats = async (req, res) => {
+    try {
+      const entityId = getCurrentEntity(req);
+      const { date_from, date_to, branch_id } = req.query;
+      
+      const filters = {};
+      if (date_from) filters.date_from = date_from;
+      if (date_to) filters.date_to = date_to;
+      if (branch_id) filters.branch_id = branch_id;
+
+      const isAllEntities = entityId === 'ALL_ENTITIES';
+      const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
+      
+      if (isAllEntities && !isAdmin) {
+        throw new Error('UNAUTHORIZED_ALL_ENTITIES');
+      }
+
+      const data = await DashboardService.getCustomerStats(
+        isAllEntities ? null : entityId,
+        filters
+      );
+      
+      const response = new ApiResponse(data, "Customer statistics retrieved successfully");
+      return res.status(200).json(response);
+    } catch (error) {
+      return this.handleError(error, res);
     }
   };
 
@@ -356,6 +248,10 @@ class DashboardController {
     
     const errorMap = {
       'ENTITY_ID_REQUIRED': { status: 400, message: 'Entity ID is required' },
+      'UNAUTHORIZED_ALL_ENTITIES': { 
+        status: 403, 
+        message: 'You do not have permission to view all entities' 
+      },
     };
     
     const errorConfig = errorMap[error.message] || {

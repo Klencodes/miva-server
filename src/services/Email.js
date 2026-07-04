@@ -365,7 +365,7 @@ class EmailService {
           currentY += 20;
         }
         
-        doc.text(`VAT (${invoice.vat_rate || 12.5}%):`, totalsX, currentY);
+        doc.text(`VAT (${invoice.vat  || 12.5}%):`, totalsX, currentY);
         doc.text(`GHS ${invoice.vat.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
         currentY += 20;
 

@@ -1,265 +1,413 @@
-// controllers/entityController.js
+// ==================== CONTROLLERS/ENTITY.CONTROLLER.JS ====================
 const EntityService = require("../services/Entity");
-const { ApiResponse, ErrorResponse } = require('../utils/response');
-const Pagination = require('../utils/pagination');
+const { ApiResponse, ErrorResponse } = require("../utils/response");
+const Pagination = require("../utils/pagination");
 
 class EntityController {
   /**
-   * GET /api/entities
-   * Get all entities with pagination
-   */
-  getEntities = async (req, res) => {
-    try {
-      const {
-        page = 1,
-        limit = 10,
-        search,
-        country,
-        is_active,
-        branch,
-      } = req.query;
-
-      const result = await EntityService.getEntities(
-        { search, country, is_active, branch },
-        parseInt(page),
-        parseInt(limit),
-      );
-
-      // Generate pagination links
-      const baseUrl = `${req.protocol}://${req.get('host')}${req.baseUrl}${req.path}`;
-      const pagination = Pagination.generatePaginationResponse(
-        result.results,
-        result.count,
-        parseInt(page),
-        parseInt(limit),
-        baseUrl,
-        req.query
-      );
-
-      const response = new ApiResponse(
-        result.results,
-        "Entities retrieved successfully",
-        pagination
-      );
-      return res.json(response);
-    } catch (error) {
-      return this.handleError(error, res);
-    }
-  };
-
-  /**
-   * GET /api/entities/:uuid
-   * Get entity by UUID
-   */
-  getEntity = async (req, res) => {
-    try {
-      const { uuid } = req.params;
-      const entity = await EntityService.getEntityByUuid(uuid);
-
-      const response = new ApiResponse(entity, "Entity retrieved successfully");
-      return res.json(response);
-    } catch (error) {
-      return this.handleError(error, res);
-    }
-  };
-
-  /**
-   * GET /api/entities/email/:email
-   * Get entity by email
-   */
-  getEntityByEmail = async (req, res) => {
-    try {
-      const { email } = req.params;
-      const entity = await EntityService.getEntityByEmail(email);
-
-      const response = new ApiResponse(entity, "Entity retrieved successfully");
-      return res.json(response);
-    } catch (error) {
-      return this.handleError(error, res);
-    }
-  };
-
-  /**
+   * Create entity with headquarters branch
    * POST /api/entities
-   * Create a new entity
    */
-  createEntity = async (req, res) => {
+  static async create(req, res) {
     try {
-      const entityData = req.body;
-      const entity = await EntityService.createEntity(entityData, req);
+      const { body, user } = req;
 
-      const response = new ApiResponse(entity, "Entity created successfully");
-      return res.json(response);
-    } catch (error) {
-      return this.handleError(error, res);
-    }
-  };
-
-  /**
-   * PUT /api/entities/:uuid
-   * Update entity
-   */
- // controllers/entityController.js
-
-updateEntity = async (req, res) => {
-  try {
-    const { uuid } = req.params;
-    const updateData = req.body;
-    
-    const result = await EntityService.updateEntity(uuid, updateData, req);
-    
-    
-    const response = new ApiResponse(result, 'Entity updated successfully');
-    return res.json(response);
-  } catch (error) {
-    console.error('❌ Update entity error:', error);
-    return this.handleError(error, res);
-  }
-};
-
-  /**
-   * PATCH /api/entities/:uuid/active
-   * Toggle entity active status
-   */
-  toggleEntityActive = async (req, res) => {
-    try {
-      const { uuid } = req.params;
-      const { is_active } = req.body;
-
-      if (is_active === undefined) {
-        const error = new Error("MISSING_ACTIVE_STATUS");
-        error.status = 400;
-        throw error;
+      // Validate required fields
+      if (!body.name) {
+        return res.status(400).json(new ErrorResponse("Entity name is required"));
+      }
+      if (!body.email) {
+        return res.status(400).json(new ErrorResponse("Branch email is required"));
       }
 
-      const entity = await EntityService.toggleEntityActive(uuid, is_active, req);
-
-      const message = is_active ? "Entity activated successfully" : "Entity deactivated successfully";
-      const response = new ApiResponse(entity, message);
-      return res.json(response);
-    } catch (error) {
-      return this.handleError(error, res);
-    }
-  };
-
-  /**
-   * DELETE /api/entities/:uuid
-   * Soft delete entity (deactivate)
-   */
-  deleteEntity = async (req, res) => {
-    try {
-      const { uuid } = req.params;
-      const result = await EntityService.deleteEntity(uuid, req);
-
-      const response = new ApiResponse({ entity: result.entity }, result.message);
-      return res.json(response);
-    } catch (error) {
-      return this.handleError(error, res);
-    }
-  };
-
-  /**
-   * DELETE /api/entities/:uuid/permanent
-   * Permanently delete entity
-   */
-  permanentDeleteEntity = async (req, res) => {
-    try {
-      const { uuid } = req.params;
-      const result = await EntityService.permanentlyDeleteEntity(uuid, req);
-
-      const response = new ApiResponse(null, result.message);
-      return res.json(response);
-    } catch (error) {
-      return this.handleError(error, res);
-    }
-  };
-
-  /**
-   * GET /api/entities/:uuid/users
-   * Get users by entity
-   */
-  getEntityUsers = async (req, res) => {
-    try {
-      const { uuid } = req.params;
-      const { page = 1, limit = 10 } = req.query;
-
-      const result = await EntityService.getEntityUsers(
-        uuid,
-        parseInt(page),
-        parseInt(limit),
+      const result = await EntityService.createEntity(
+        body,
+        user.id,
+        { name: user.name, role: user.role }
       );
 
-      // Generate pagination links
-      const baseUrl = `${req.protocol}://${req.get('host')}${req.baseUrl}${req.path}`;
-      const pagination = Pagination.generatePaginationResponse(
-        result.users,
-        result.count,
-        parseInt(page),
-        parseInt(limit),
+      return res.status(201).json(
+        new ApiResponse(
+          result,
+          "Entity created successfully with headquarters branch"
+        )
+      );
+    } catch (error) {
+      console.error("Create entity error:", error);
+      return res.status(500).json(
+        new ErrorResponse(error.message || "Failed to create entity")
+      );
+    }
+  }
+
+  /**
+   * Get all entities with their branches (grouped)
+   * GET /api/entities
+   */
+  static async list(req, res) {
+    try {
+      const { page, limit, skip } = Pagination.getPaginationParams(req);
+      const { search, is_active, ...filters } = req.query;
+
+      // Build filter
+      const filter = { ...filters };
+      if (is_active !== undefined) {
+        filter.is_active = is_active === "true";
+      }
+      if (search) {
+        filter.name = { $regex: search, $options: "i" };
+      }
+
+      const { results, pagination } = await EntityService.listEntitiesGrouped(
+        filter,
+        page,
+        limit
+      );
+
+      const baseUrl = `${req.protocol}://${req.get("host")}${req.baseUrl}${req.path}`;
+      const paginationLinks = Pagination.generatePaginationResponse(
+        results,
+        pagination.count,
+        page,
+        limit,
         baseUrl,
         req.query
       );
 
-      const response = new ApiResponse(
-        result.users,
-        "Entity users retrieved successfully",
-        pagination
+      return res.status(200).json(
+        new ApiResponse(
+          results,
+          "Entities retrieved successfully",
+          paginationLinks
+        )
       );
-      return res.json(response);
     } catch (error) {
-      return this.handleError(error, res);
+      console.error("List entities error:", error);
+      return res.status(500).json(
+        new ErrorResponse(error.message || "Failed to retrieve entities")
+      );
     }
-  };
+  }
 
   /**
-   * GET /api/entities/stats
-   * Get entity statistics
+   * Get single entity or branch by ID
+   * GET /api/entities/:id
    */
-  getEntityStats = async (req, res) => {
+  static async getById(req, res) {
     try {
-      const stats = await EntityService.getEntityStats();
+      const { id } = req.params;
 
-      const response = new ApiResponse(stats, "Entity statistics retrieved successfully");
-      return res.json(response);
+      const entity = await EntityService.getEntityById(id);
+
+      if (!entity) {
+        return res.status(404).json(new ErrorResponse("Entity not found"));
+      }
+
+      return res.status(200).json(
+        new ApiResponse(entity, "Entity retrieved successfully")
+      );
     } catch (error) {
-      return this.handleError(error, res);
+      console.error("Get entity error:", error);
+      return res.status(500).json(
+        new ErrorResponse(error.message || "Failed to retrieve entity")
+      );
     }
-  };
+  }
 
   /**
-   * Handle errors
+   * Update entity
+   * PUT /api/entities/:id
    */
-  handleError(error, res) {
-    console.error("Entity Controller Error:", error);
+  static async update(req, res) {
+    try {
+      const { id } = req.params;
+      const { body, user } = req;
 
-    const errorMap = {
-      MISSING_REQUIRED_FIELDS: { status: 400, message: "Name and email are required" },
-      EMAIL_ALREADY_EXISTS: { status: 409, message: "Email already registered" },
-      REGISTRATION_NUMBER_ALREADY_EXISTS: { status: 409, message: "Registration number already exists" },
-      TAX_ID_ALREADY_EXISTS: { status: 409, message: "Tax ID already exists" },
-      ENTITY_NOT_FOUND: { status: 404, message: "Entity not found" },
-      ENTITY_HAS_USERS: { status: 409, message: "Cannot delete entity with assigned users" },
-      MISSING_ACTIVE_STATUS: { status: 400, message: "Active status (is_active) is required" },
-      INVALID_ENTITY_ID: { status: 400, message: "Invalid entity ID format" },
-    };
-
-    // Check for MongoDB duplicate key error
-    if (error.code === 11000) {
-      const field = Object.keys(error.keyPattern)[0];
-      const errorResponse = new ErrorResponse(
-        `${field.charAt(0).toUpperCase() + field.slice(1)} already exists`
+      const updated = await EntityService.updateEntity(
+        id,
+        body,
+        user.id,
+        { name: user.name, role: user.role }
       );
-      return res.status(409).json(errorResponse);
+
+      return res.status(200).json(
+        new ApiResponse(updated, "Entity updated successfully")
+      );
+    } catch (error) {
+      console.error("Update entity error:", error);
+      if (error.message === "Entity not found") {
+        return res.status(404).json(new ErrorResponse(error.message));
+      }
+      return res.status(500).json(
+        new ErrorResponse(error.message || "Failed to update entity")
+      );
     }
+  }
 
-    const errorConfig = errorMap[error.message] || {
-      status: error.status || 500,
-      message: error.message || "Internal server error"
-    };
+  /**
+   * Delete entity (cascades to branches)
+   * DELETE /api/entities/:id
+   */
+  static async delete(req, res) {
+    try {
+      const { id } = req.params;
+      const { user } = req;
 
-    const errorResponse = new ErrorResponse(errorConfig.message);
-    return res.status(errorConfig.status).json(errorResponse);
+      const deleted = await EntityService.deleteEntity(
+        id,
+        user.id,
+        { name: user.name, role: user.role }
+      );
+
+      if (!deleted) {
+        return res.status(404).json(new ErrorResponse("Entity not found"));
+      }
+
+      return res.status(200).json(
+        new ApiResponse(null, "Entity deleted successfully")
+      );
+    } catch (error) {
+      console.error("Delete entity error:", error);
+      if (error.message === "Entity not found") {
+        return res.status(404).json(new ErrorResponse(error.message));
+      }
+      return res.status(500).json(
+        new ErrorResponse(error.message || "Failed to delete entity")
+      );
+    }
+  }
+
+  /**
+   * Toggle entity status
+   * PATCH /api/entities/:id/toggle-status
+   */
+  static async toggleStatus(req, res) {
+    try {
+      const { id } = req.params;
+      const { user } = req;
+
+      const updated = await EntityService.toggleEntityStatus(
+        id,
+        user.id,
+        { name: user.name, role: user.role }
+      );
+
+      return res.status(200).json(
+        new ApiResponse(
+          updated,
+          `Entity ${updated.is_active ? 'activated' : 'deactivated'} successfully`
+        )
+      );
+    } catch (error) {
+      console.error("Toggle entity status error:", error);
+      if (error.message === "Entity not found") {
+        return res.status(404).json(new ErrorResponse(error.message));
+      }
+      return res.status(500).json(
+        new ErrorResponse(error.message || "Failed to toggle entity status")
+      );
+    }
+  }
+
+  /**
+   * Get branches for an entity
+   * GET /api/entities/:id/branches
+   */
+  static async getBranches(req, res) {
+    try {
+      const { id } = req.params;
+      const { is_active } = req.query;
+
+      const filter = {};
+      if (is_active !== undefined) {
+        filter.is_active = is_active === "true";
+      }
+
+      const branches = await EntityService.getEntityBranches(id, filter);
+
+      return res.status(200).json(
+        new ApiResponse(branches, "Branches retrieved successfully")
+      );
+    } catch (error) {
+      console.error("Get branches error:", error);
+      if (error.message === "Entity not found") {
+        return res.status(404).json(new ErrorResponse(error.message));
+      }
+      return res.status(500).json(
+        new ErrorResponse(error.message || "Failed to retrieve branches")
+      );
+    }
+  }
+
+  /**
+   * Create branch
+   * POST /api/entities/:id/branches
+   */
+  static async createBranch(req, res) {
+    try {
+      const { id } = req.params;
+      const { body, user } = req;
+
+      // Validate required fields
+      if (!body.name) {
+        return res.status(400).json(new ErrorResponse("Branch name is required"));
+      }
+      if (!body.email) {
+        return res.status(400).json(new ErrorResponse("Branch email is required"));
+      }
+
+      const branch = await EntityService.createBranch(
+        id,
+        body,
+        user.id,
+        { name: user.name, role: user.role }
+      );
+
+      return res.status(201).json(
+        new ApiResponse(branch, "Branch created successfully")
+      );
+    } catch (error) {
+      console.error("Create branch error:", error);
+      if (error.message === "Entity not found") {
+        return res.status(404).json(new ErrorResponse(error.message));
+      }
+      if (error.message === "Branch with this email already exists") {
+        return res.status(409).json(new ErrorResponse(error.message));
+      }
+      return res.status(500).json(
+        new ErrorResponse(error.message || "Failed to create branch")
+      );
+    }
+  }
+
+  /**
+   * Update branch
+   * PUT /api/branches/:id
+   */
+  static async updateBranch(req, res) {
+    try {
+      const { id } = req.params;
+      const { body, user } = req;
+
+      const updated = await EntityService.updateBranch(
+        id,
+        body,
+        user.id,
+        { name: user.name, role: user.role }
+      );
+
+      return res.status(200).json(
+        new ApiResponse(updated, "Branch updated successfully")
+      );
+    } catch (error) {
+      console.error("Update branch error:", error);
+      if (error.message === "Branch not found") {
+        return res.status(404).json(new ErrorResponse(error.message));
+      }
+      if (error.message.includes("Cannot change headquarters flag")) {
+        return res.status(400).json(new ErrorResponse(error.message));
+      }
+      return res.status(500).json(
+        new ErrorResponse(error.message || "Failed to update branch")
+      );
+    }
+  }
+
+  /**
+   * Delete branch
+   * DELETE /api/branches/:id
+   */
+  static async deleteBranch(req, res) {
+    try {
+      const { id } = req.params;
+      const { user } = req;
+
+      const deleted = await EntityService.deleteBranch(
+        id,
+        user.id,
+        { name: user.name, role: user.role }
+      );
+
+      if (!deleted) {
+        return res.status(404).json(new ErrorResponse("Branch not found"));
+      }
+
+      return res.status(200).json(
+        new ApiResponse(null, "Branch deleted successfully")
+      );
+    } catch (error) {
+      console.error("Delete branch error:", error);
+      if (error.message === "Branch not found") {
+        return res.status(404).json(new ErrorResponse(error.message));
+      }
+      if (error.message.includes("Cannot delete headquarters branch")) {
+        return res.status(400).json(new ErrorResponse(error.message));
+      }
+      return res.status(500).json(
+        new ErrorResponse(error.message || "Failed to delete branch")
+      );
+    }
+  }
+
+  /**
+   * Toggle branch status
+   * PATCH /api/branches/:id/toggle-status
+   */
+  static async toggleBranchStatus(req, res) {
+    try {
+      const { id } = req.params;
+      const { user } = req;
+
+      const updated = await EntityService.toggleBranchStatus(
+        id,
+        user.id,
+        { name: user.name, role: user.role }
+      );
+
+      return res.status(200).json(
+        new ApiResponse(
+          updated,
+          `Branch ${updated.is_active ? 'activated' : 'deactivated'} successfully`
+        )
+      );
+    } catch (error) {
+      console.error("Toggle branch status error:", error);
+      if (error.message === "Branch not found") {
+        return res.status(404).json(new ErrorResponse(error.message));
+      }
+      return res.status(500).json(
+        new ErrorResponse(error.message || "Failed to toggle branch status")
+      );
+    }
+  }
+
+  /**
+   * Search entities and branches
+   * GET /api/entities/search
+   */
+  static async search(req, res) {
+    try {
+      const { q } = req.query;
+      const { page, limit } = Pagination.getPaginationParams(req);
+
+      if (!q || q.trim().length < 2) {
+        return res.status(400).json(
+          new ErrorResponse("Search query must be at least 2 characters")
+        );
+      }
+
+      const results = await EntityService.search(q, page, limit);
+
+      return res.status(200).json(
+        new ApiResponse(results, "Search completed successfully")
+      );
+    } catch (error) {
+      console.error("Search error:", error);
+      return res.status(500).json(
+        new ErrorResponse(error.message || "Failed to perform search")
+      );
+    }
   }
 }
 
-module.exports = new EntityController();
+module.exports = EntityController;

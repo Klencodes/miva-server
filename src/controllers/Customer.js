@@ -50,13 +50,13 @@ class CustomerController {
   };
 
   /**
-   * GET /api/customers/:uuid
-   * Get customer by UUID
+   * GET /api/customers/:id
+   * Get customer by ID
    */
   getCustomer = async (req, res) => {
     try {
-      const { uuid } = req.params;
-      const customer = await CustomerService.getCustomerByUuid(uuid);
+      const { id } = req.params;
+      const customer = await CustomerService.getCustomerById(id);
 
       const response = new ApiResponse(customer, "Customer retrieved successfully");
       return res.json(response);
@@ -159,14 +159,14 @@ class CustomerController {
   };
 
   /**
-   * PUT /api/customers/:uuid
+   * PUT /api/customers/:id
    * Update customer
    */
   updateCustomer = async (req, res) => {
     try {
-      const { uuid } = req.params;
+      const { id } = req.params;
       const updateData = req.body;
-      const customer = await CustomerService.updateCustomer(uuid, updateData, req);
+      const customer = await CustomerService.updateCustomer(id, updateData, req);
 
       const response = new ApiResponse(customer, "Customer updated successfully");
       return res.json(response);
@@ -176,12 +176,12 @@ class CustomerController {
   };
 
   /**
-   * PATCH /api/customers/:uuid/active
+   * PATCH /api/customers/:id/active
    * Toggle customer active status
    */
   toggleCustomerActive = async (req, res) => {
     try {
-      const { uuid } = req.params;
+      const { id } = req.params;
       const { is_active } = req.body;
 
       if (is_active === undefined) {
@@ -190,7 +190,7 @@ class CustomerController {
         throw error;
       }
 
-      const customer = await CustomerService.toggleCustomerActive(uuid, is_active, req);
+      const customer = await CustomerService.toggleCustomerActive(id, is_active, req);
 
       const message = is_active ? "Customer activated successfully" : "Customer deactivated successfully";
       const response = new ApiResponse(customer, message);
@@ -201,13 +201,13 @@ class CustomerController {
   };
 
   /**
-   * DELETE /api/customers/:uuid
+   * DELETE /api/customers/:id
    * Delete customer (soft delete if has invoices)
    */
   deleteCustomer = async (req, res) => {
     try {
-      const { uuid } = req.params;
-      const result = await CustomerService.deleteCustomer(uuid, req);
+      const { id } = req.params;
+      const result = await CustomerService.deleteCustomer(id, req);
 
       const response = new ApiResponse(
         result.soft_delete ? { customer: result.customer } : null,

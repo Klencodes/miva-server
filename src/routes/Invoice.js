@@ -2,7 +2,11 @@
 const express = require('express');
 const router = express.Router();
 const InvoiceController = require('../controllers/Invoice');
-const { authenticate, requireEntity, authorize } = require('../middleware/auth');
+const { 
+  authenticate,
+  requireEntity,
+  authorize
+} = require('../middleware/auth');
 
 // All routes require authentication
 router.use(authenticate);
@@ -10,32 +14,33 @@ router.use(authenticate);
 // All routes require entity access (X-Entity header)
 router.use(requireEntity);
 
-// Invoice CRUD operations
+// Invoice routes
 router.get('/', InvoiceController.getInvoices);
 router.get('/stats', InvoiceController.getInvoiceStats);
 router.get('/next-number', InvoiceController.getNextInvoiceNumber);
-router.post('/', InvoiceController.createInvoice);
-router.post('/bulk', InvoiceController.bulkCreateInvoices);
+router.get('/overdue', InvoiceController.getOverdueInvoices);
 
-// Invoice by number
+router.post('/', authorize('admin', 'super_admin'), InvoiceController.createInvoice);
+router.post('/bulk', authorize('admin', 'super_admin'), InvoiceController.bulkCreateInvoices);
+
+// Get by number
 router.get('/number/:number', InvoiceController.getInvoiceByNumber);
 
-// Overdue invoices
-router.get('/overdue', InvoiceController.getOverdueInvoices);
+// Get by ID
+router.get('/:id', InvoiceController.getInvoice);
+router.put('/:id', authorize('admin', 'super_admin'), InvoiceController.updateInvoice);
+router.delete('/:id', authorize('admin', 'super_admin'), InvoiceController.deleteInvoice);
+
+// Invoice actions
+router.patch('/:id/paid', authorize('admin', 'super_admin'), InvoiceController.markAsPaid);
+router.patch('/:id/cancel', authorize('admin', 'super_admin'), InvoiceController.cancelInvoice);
+router.post('/:id/payments', authorize('admin', 'super_admin'), InvoiceController.addPayment);
+router.post('/:id/send', authorize('admin', 'super_admin'), InvoiceController.sendInvoice);
+
+// Export
+router.get('/:id/export', InvoiceController.exportInvoice);
 
 // Customer invoices
 router.get('/customer/:customerId', InvoiceController.getInvoicesByCustomer);
-
-// Invoice by UUID
-router.get('/:uuid', InvoiceController.getInvoice);
-router.put('/:uuid', authorize('super_admin', 'admin'), InvoiceController.updateInvoice);
-router.delete('/:uuid', authorize('super_admin', 'admin'), InvoiceController.deleteInvoice);
-
-// Invoice actions
-router.post('/:uuid/payments', InvoiceController.addPayment);
-router.patch('/:uuid/paid', InvoiceController.markAsPaid);
-router.patch('/:uuid/cancel', InvoiceController.cancelInvoice);
-router.post('/:uuid/send', InvoiceController.sendInvoice);
-router.get('/:uuid/export', InvoiceController.exportInvoice);
 
 module.exports = router;

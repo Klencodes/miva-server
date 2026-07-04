@@ -5,7 +5,7 @@ const { randomUUID } = require('crypto');
 
 const PaymentSchema = new mongoose.Schema(
   {
-    uuid: {
+    id: {
       type: String,
       unique: true,
       default: randomUUID(),

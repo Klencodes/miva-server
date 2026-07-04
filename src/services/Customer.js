@@ -111,10 +111,10 @@ class CustomerService {
   }
 
   /**
-   * Get customer by UUID
+   * Get customer by ID
    */
-  async getCustomerByUuid(uuid) {
-    const customer = await Customer.findOne({ uuid });
+  async getCustomerById(id) {
+    const customer = await Customer.findOne({ id });
     if (!customer) {
       throw new Error('CUSTOMER_NOT_FOUND');
     }
@@ -163,10 +163,10 @@ class CustomerService {
     })
       .sort({ created_at: -1 })
       .limit(10)
-      .select('uuid number total status created_at');
+      .select('id number total status created_at');
 
     customerObj.recent_invoices = invoices.map(inv => ({
-      uuid: inv.uuid,
+      id: inv.id,
       number: inv.number,
       total: this.formatCurrency(inv.total || 0),
       status: inv.status,
@@ -236,20 +236,20 @@ class CustomerService {
       notes,
       is_active: true,
       balance: this.formatCurrency(opening_balance),
-      created_by: req.user?.uuid || null,
-      updated_by: req.user?.uuid || null,
+      created_by: req.user?.id || null,
+      updated_by: req.user?.id || null,
     });
 
     await customer.save();
 
     await logActivity({
-      user_id: req.user?.uuid || null,
+      user_id: req.user?.id || null,
       user_name: req.user?.name || 'system',
       user_role: req.user?.role || 'system',
       action: 'customer_created',
       description: `Customer created: ${customer.name}`,
       metadata: {
-        customer_id: customer.uuid,
+        customer_id: customer.id,
         customer_name: customer.name,
         email: customer.email,
         phone: customer.phone,
@@ -270,8 +270,8 @@ class CustomerService {
   /**
    * Update customer
    */
-  async updateCustomer(uuid, data, req) {
-    const customer = await Customer.findOne({ uuid });
+  async updateCustomer(id, data, req) {
+    const customer = await Customer.findOne({ id });
     if (!customer) {
       throw new Error('CUSTOMER_NOT_FOUND');
     }
@@ -282,7 +282,7 @@ class CustomerService {
     if (email && email !== customer.email) {
       const existing = await Customer.findOne({ 
         email: email.toLowerCase(),
-        uuid: { $ne: uuid }
+        id: { $ne: id }
       });
       if (existing) {
         throw new Error('EMAIL_ALREADY_EXISTS');
@@ -294,7 +294,7 @@ class CustomerService {
     if (phone && phone !== customer.phone) {
       const existing = await Customer.findOne({ 
         phone,
-        uuid: { $ne: uuid }
+        id: { $ne: id }
       });
       if (existing) {
         throw new Error('PHONE_ALREADY_EXISTS');
@@ -309,19 +309,19 @@ class CustomerService {
     if (is_active !== undefined) customer.is_active = is_active;
     if (balance !== undefined) customer.balance = this.formatCurrency(balance);
     
-    customer.updated_by = req.user?.uuid || null;
+    customer.updated_by = req.user?.id || null;
     customer.updated_at = new Date();
 
     await customer.save();
 
     await logActivity({
-      user_id: req.user?.uuid || null,
+      user_id: req.user?.id || null,
       user_name: req.user?.name || 'system',
       user_role: req.user?.role || 'system',
       action: 'customer_updated',
       description: `Customer updated: ${customer.name}`,
       metadata: {
-        customer_id: customer.uuid,
+        customer_id: customer.id,
         customer_name: customer.name,
         updated_fields: Object.keys(data),
         updated_by: req.user?.email || 'system',
@@ -341,26 +341,26 @@ class CustomerService {
   /**
    * Toggle customer active status
    */
-  async toggleCustomerActive(uuid, is_active, req) {
-    const customer = await Customer.findOne({ uuid });
+  async toggleCustomerActive(id, is_active, req) {
+    const customer = await Customer.findOne({ id });
     if (!customer) {
       throw new Error('CUSTOMER_NOT_FOUND');
     }
 
     customer.is_active = is_active;
-    customer.updated_by = req.user?.uuid || null;
+    customer.updated_by = req.user?.id || null;
     customer.updated_at = new Date();
 
     await customer.save();
 
     await logActivity({
-      user_id: req.user?.uuid || null,
+      user_id: req.user?.id || null,
       user_name: req.user?.name || 'system',
       user_role: req.user?.role || 'system',
       action: 'customer_status_changed',
       description: `Customer ${is_active ? 'activated' : 'deactivated'}: ${customer.name}`,
       metadata: {
-        customer_id: customer.uuid,
+        customer_id: customer.id,
         customer_name: customer.name,
         is_active,
         updated_by: req.user?.email || 'system',
@@ -380,8 +380,8 @@ class CustomerService {
   /**
    * Delete customer (soft delete if has invoices)
    */
-  async deleteCustomer(uuid, req) {
-    const customer = await Customer.findOne({ uuid });
+  async deleteCustomer(id, req) {
+    const customer = await Customer.findOne({ id });
     if (!customer) {
       throw new Error('CUSTOMER_NOT_FOUND');
     }
@@ -394,18 +394,18 @@ class CustomerService {
     if (invoiceCount > 0) {
       // Soft delete - deactivate instead
       customer.is_active = false;
-      customer.updated_by = req.user?.uuid || null;
+      customer.updated_by = req.user?.id || null;
       customer.updated_at = new Date();
       await customer.save();
 
       await logActivity({
-        user_id: req.user?.uuid || null,
+        user_id: req.user?.id || null,
         user_name: req.user?.name || 'system',
         user_role: req.user?.role || 'system',
         action: 'customer_deactivated',
         description: `Customer deactivated (has invoices): ${customer.name}`,
         metadata: {
-          customer_id: customer.uuid,
+          customer_id: customer.id,
           customer_name: customer.name,
           invoice_count: invoiceCount,
           updated_by: req.user?.email || 'system',
@@ -427,16 +427,16 @@ class CustomerService {
     }
 
     // Hard delete
-    await Customer.deleteOne({ uuid });
+    await Customer.deleteOne({ id });
 
     await logActivity({
-      user_id: req.user?.uuid || null,
+      user_id: req.user?.id || null,
       user_name: req.user?.name || 'system',
       user_role: req.user?.role || 'system',
       action: 'customer_deleted',
       description: `Customer permanently deleted: ${customer.name}`,
       metadata: {
-        customer_id: customer.uuid,
+        customer_id: customer.id,
         customer_name: customer.name,
         deleted_by: req.user?.email || 'system',
       },

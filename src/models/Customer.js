@@ -4,7 +4,7 @@ const { randomUUID } = require('crypto');
 
 const CustomerSchema = new mongoose.Schema(
   {
-    uuid: {
+    id: {
       type: String,
       unique: true,
       default: randomUUID(),

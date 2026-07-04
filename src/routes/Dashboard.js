@@ -2,29 +2,22 @@
 const express = require('express');
 const router = express.Router();
 const DashboardController = require('../controllers/Dashboard');
-const { 
-  authenticate, 
-  requireEntity 
-} = require('../middleware/auth');
+const { authenticate, requireEntity } = require('../middleware/auth');
 
 // All routes require authentication
 router.use(authenticate);
-// Main dashboard endpoint
-router.get('/', DashboardController.getDashboardStats);
 
-// All routes require entity access (X-Entity header)
+// All dashboard routes require X-Entity header
+// X-Entity can be: specific ID or 'ALL_ENTITIES' (admin only)
 router.use(requireEntity);
 
-// Individual endpoints for specific data
-router.get('/inventory', DashboardController.getInventoryStats);
-router.get('/invoices', DashboardController.getInvoiceStats);
+// Dashboard statistics
+router.get('/stats', DashboardController.getDashboardStats);
 router.get('/weekly-sales', DashboardController.getWeeklySales);
 router.get('/top-selling', DashboardController.getTopSelling);
-router.get('/recent-transactions', DashboardController.getRecentTransactions);
-router.get('/monthly-revenue', DashboardController.getMonthlyRevenue);
-router.get('/customers', DashboardController.getCustomerStats);
 router.get('/inventory-by-type', DashboardController.getInventoryByType);
-router.get('/low-stock', DashboardController.getLowStockCount);
-router.get('/invoice-status', DashboardController.getInvoiceStatusBreakdown);
+router.get('/low-stock', DashboardController.getLowStock);
+router.get('/monthly-revenue', DashboardController.getMonthlyRevenue);
+router.get('/customer-stats', DashboardController.getCustomerStats);
 
 module.exports = router;

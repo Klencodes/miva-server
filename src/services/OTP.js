@@ -54,7 +54,7 @@ class OTPService {
 
     return {
       success: true,
-      otp_id: otpRecord.uuid,
+      otp_id: otpRecord.id,
       expires_at: expiresAt,
       email_sent: emailResult.success,
     };

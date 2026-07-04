@@ -1,25 +1,24 @@
+// controllers/UserController.js
 const UserService = require("../services/User");
 const { User } = require("../models/User");
-const Entity = require("../models/Entity");
 const { ApiResponse, ErrorResponse } = require("../utils/response");
 const Pagination = require("../utils/pagination");
 
 class UserController {
   /**
    * GET /api/users
-   * Get all users with pagination
+   * Get all users with pagination and filtering
    */
   getUsers = async (req, res) => {
     try {
-      const { page = 1, limit = 10, search, role, is_active } = req.query;
+      const { page = 1, limit = 10, search, role, is_active, entity_id, branch_id } = req.query;
 
       const result = await UserService.getUsers(
-        { search, role, is_active },
+        { search, role, is_active, entity_id, branch_id },
         parseInt(page),
         parseInt(limit),
       );
 
-      // Generate pagination links
       const baseUrl = `${req.protocol}://${req.get("host")}${req.baseUrl}${req.path}`;
       const pagination = Pagination.generatePaginationResponse(
         result.users,
@@ -35,23 +34,41 @@ class UserController {
         "Users retrieved successfully",
         pagination,
       );
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * GET /api/users/:uuid
-   * Get user by UUID
+   * GET /api/users/:id
+   * Get user by ID
    */
   getUser = async (req, res) => {
     try {
-      const { uuid } = req.params;
-      const user = await UserService.getUserByUuid(uuid);
+      const { id } = req.params;
+      const user = await UserService.getUserById(id);
 
       const response = new ApiResponse(user, "User retrieved successfully");
-      return res.json(response);
+      return res.status(200).json(response);
+    } catch (error) {
+      return this.handleError(error, res);
+    }
+  };
+
+  /**
+   * GET /api/users/me
+   * Get current user
+   */
+  getCurrentUser = async (req, res) => {
+    try {
+      if (!req.user) {
+        throw new Error("UNAUTHORIZED");
+      }
+
+      const user = await UserService.getUserById(req.user.id);
+      const response = new ApiResponse(user, "Current user retrieved successfully");
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
@@ -59,7 +76,7 @@ class UserController {
 
   /**
    * POST /api/users
-   * Create a new user
+   * Create a new user with entity/branch assignments
    */
   createUser = async (req, res) => {
     try {
@@ -67,330 +84,325 @@ class UserController {
       const user = await UserService.createUser(userData, req);
 
       const response = new ApiResponse(user, "User created successfully");
-      return res.json(response);
+      return res.status(201).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * PUT /api/users/:uuid
+   * PUT /api/users/:id
    * Update user
    */
   updateUser = async (req, res) => {
     try {
-      const { uuid } = req.params;
+      const { id } = req.params;
       const updateData = req.body;
 
-      const user = await UserService.updateUser(uuid, updateData, req);
+      const user = await UserService.updateUser(id, updateData, req);
 
       const response = new ApiResponse(user, "User updated successfully");
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * PATCH /api/users/:uuid/active
+   * PATCH /api/users/:id/active
    * Toggle user active status
    */
   toggleUserActive = async (req, res) => {
     try {
-      const { uuid } = req.params;
+      const { id } = req.params;
       const { is_active } = req.body;
 
       if (is_active === undefined) {
-        const error = new Error("MISSING_ACTIVE_STATUS");
-        error.status = 400;
-        throw error;
+        throw { message: "MISSING_ACTIVE_STATUS", status: 400 };
       }
 
-      const user = await UserService.toggleUserActive(uuid, is_active, req);
+      const user = await UserService.toggleUserActive(id, is_active, req);
 
       const message = is_active
         ? "User activated successfully"
         : "User deactivated successfully";
       const response = new ApiResponse(user, message);
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * DELETE /api/users/:uuid
-   * Soft delete user (deactivate)
-   */
-  deleteUser = async (req, res) => {
-    try {
-      const { uuid } = req.params;
-      const result = await UserService.deleteUser(uuid, req);
-
-      const response = new ApiResponse({ user: result.user }, result.message);
-      return res.json(response);
-    } catch (error) {
-      return this.handleError(error, res);
-    }
-  };
-
-  /**
-   * DELETE /api/users/:uuid/permanent
-   * Permanently delete user
-   */
-  permanentDeleteUser = async (req, res) => {
-    try {
-      const { uuid } = req.params;
-      const result = await UserService.permanentlyDeleteUser(uuid, req);
-
-      const response = new ApiResponse(null, result.message);
-      return res.json(response);
-    } catch (error) {
-      return this.handleError(error, res);
-    }
-  };
-
-  /**
-   * PATCH /api/users/:uuid/password
+   * PATCH /api/users/:id/password
    * Update user password (admin only)
    */
   updateUserPassword = async (req, res) => {
     try {
-      const { uuid } = req.params;
+      const { id } = req.params;
       const { new_password, confirm_password } = req.body;
 
       if (!new_password || !confirm_password) {
-        const error = new Error("MISSING_FIELDS");
-        error.status = 400;
-        throw error;
+        throw { message: "MISSING_FIELDS", status: 400 };
       }
 
       const result = await UserService.updateUserPassword(
-        uuid,
+        id,
         new_password,
         confirm_password,
         req,
       );
 
       const response = new ApiResponse(null, result.message);
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * POST /api/users/:uuid/entities
-   * Assign entity to user
+   * PATCH /api/users/me/password
+   * Change own password
+   */
+  changeMyPassword = async (req, res) => {
+    try {
+      if (!req.user) {
+        throw { message: "UNAUTHORIZED", status: 401 };
+      }
+
+      const { current_password, new_password, confirm_password } = req.body;
+
+      if (!current_password || !new_password || !confirm_password) {
+        throw { message: "MISSING_PASSWORD_FIELDS", status: 400 };
+      }
+
+      // Verify current password
+      const user = await User.findOne({ id: req.user.id }).select("+password");
+      if (!user) {
+        throw { message: "USER_NOT_FOUND", status: 404 };
+      }
+
+      const isMatch = await user.comparePassword(current_password);
+      if (!isMatch) {
+        throw { message: "INVALID_CURRENT_PASSWORD", status: 401 };
+      }
+
+      if (new_password !== confirm_password) {
+        throw { message: "PASSWORD_MISMATCH", status: 400 };
+      }
+
+      if (new_password.length < 8) {
+        throw { message: "PASSWORD_TOO_SHORT", status: 400 };
+      }
+
+      user.password = new_password;
+      await user.save();
+
+      const response = new ApiResponse(null, "Password updated successfully");
+      return res.status(200).json(response);
+    } catch (error) {
+      return this.handleError(error, res);
+    }
+  };
+
+  /**
+   * DELETE /api/users/:id
+   * Soft delete user (deactivate)
+   */
+  deleteUser = async (req, res) => {
+    try {
+      const { id } = req.params;
+      const result = await UserService.deleteUser(id, req);
+
+      const response = new ApiResponse(result.user, result.message);
+      return res.status(200).json(response);
+    } catch (error) {
+      return this.handleError(error, res);
+    }
+  };
+
+  /**
+   * DELETE /api/users/:id/permanent
+   * Permanently delete user
+   */
+  permanentDeleteUser = async (req, res) => {
+    try {
+      const { id } = req.params;
+      const result = await UserService.permanentlyDeleteUser(id, req);
+
+      const response = new ApiResponse(null, result.message);
+      return res.status(200).json(response);
+    } catch (error) {
+      return this.handleError(error, res);
+    }
+  };
+
+  // ==================== ENTITY ASSIGNMENT ====================
+
+  /**
+   * POST /api/users/:id/entities
+   * Assign entity to user (auto-assigns all branches)
    */
   assignEntityToUser = async (req, res) => {
     try {
-      const { uuid } = req.params;
-      const { entity_id, role = "member", is_primary = false } = req.body;
+      const { id } = req.params;
+      const { entity_id, role = "viewer" } = req.body;
 
       if (!entity_id) {
-        const error = new Error("ENTITY_ID_REQUIRED");
-        error.status = 400;
-        throw error;
+        throw { message: "ENTITY_ID_REQUIRED", status: 400 };
       }
 
-      const user = await UserService.assignEntityToUser(
-        uuid,
+      const result = await UserService.assignEntityToUser(
+        id,
         entity_id,
         role,
-        is_primary,
         req,
       );
 
-      const response = new ApiResponse(user, "Entity assigned successfully");
-      return res.json(response);
+      const response = new ApiResponse(
+        result,
+        `Entity assigned with ${result.branch_count} branches`
+      );
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * POST /api/users/:uuid/entities/batch
-   * Assign multiple entities to user
+   * POST /api/users/:id/branches
+   * Assign specific branch(es) to user
    */
-  assignMultipleEntitiesToUser = async (req, res) => {
+  assignBranchToUser = async (req, res) => {
     try {
-      const { uuid } = req.params;
-      const { entities } = req.body;
+      const { id } = req.params;
+      const { branch_id, role = "viewer" } = req.body;
 
-      if (!entities || !Array.isArray(entities) || entities.length === 0) {
-        const error = new Error("ENTITIES_ARRAY_REQUIRED");
-        error.status = 400;
-        throw error;
+      if (!branch_id) {
+        throw { message: "BRANCH_ID_REQUIRED", status: 400 };
       }
 
-      const user = await UserService.assignMultipleEntitiesToUser(
-        uuid,
-        entities,
+      const result = await UserService.assignBranchToUser(
+        id,
+        branch_id,
+        role,
         req,
       );
 
-      const response = new ApiResponse(user, "Entities assigned successfully");
-      return res.json(response);
+      const response = new ApiResponse(
+        result,
+        `${result.branch_count} branch(es) assigned successfully`
+      );
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * DELETE /api/users/:uuid/entities/:entity_id
-   * Remove entity from user
+   * DELETE /api/users/:id/entities/:entityId
+   * Remove entity (entity or branch) from user
    */
   removeEntityFromUser = async (req, res) => {
     try {
-      const { uuid, entity_id } = req.params;
+      const { id, entityId } = req.params;
 
-      const user = await UserService.removeEntityFromUser(uuid, entity_id, req);
+      const user = await UserService.removeEntityFromUser(id, entityId, req);
 
       const response = new ApiResponse(user, "Entity removed successfully");
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * PATCH /api/users/:uuid/entities/:entity_id/primary
+   * PATCH /api/users/:id/entities/:entityId/primary
    * Set primary entity
    */
   setPrimaryEntity = async (req, res) => {
     try {
-      const { uuid, entity_id } = req.params;
+      const { id, entityId } = req.params;
 
-      const user = await UserService.setPrimaryEntity(uuid, entity_id, req);
+      // Get user and update primary entity
+      const user = await User.findOne({ id });
+      if (!user) {
+        throw { message: "USER_NOT_FOUND", status: 404 };
+      }
+
+      // Check if entity exists in user's entities
+      const entityExists = user.entities.some(
+        e => e.entity_id === entityId || e.branch_id === entityId
+      );
+      if (!entityExists) {
+        throw { message: "ENTITY_NOT_FOUND_IN_USER", status: 404 };
+      }
+
+      // Update primary
+      user.entities.forEach(e => {
+        e.is_primary = (e.entity_id === entityId || e.branch_id === entityId);
+      });
+      
+      const primaryEntity = user.entities.find(
+        e => e.entity_id === entityId || e.branch_id === entityId
+      );
+      
+      if (primaryEntity) {
+        user.primary_entity_id = primaryEntity.entity_id;
+        user.primary_branch_id = primaryEntity.branch_id;
+      }
+
+      user.updated_by = req.user?.id || null;
+      await user.save();
 
       const response = new ApiResponse(
-        user,
-        "Primary entity updated successfully",
+        UserService.sanitizeUser(user),
+        "Primary entity updated successfully"
       );
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * GET /api/users/me/entities
-   * Get current user's entities with pagination
+   * GET /api/users/:id/entities
+   * Get user's entities with details
    */
-  getMyEntities = async (req, res) => {
+  getUserEntities = async (req, res) => {
     try {
-      if (!req.user) {
-        const error = new Error("UNAUTHORIZED");
-        error.status = 401;
-        throw error;
-      }
+      const { id } = req.params;
 
-      const { page = 1, limit = 10, search } = req.query;
+      const result = await UserService.getUserEntities(id);
 
-      const user = await User.findOne({ uuid: req.user.uuid }).select(
-        "entities primary_entity_id",
-      );
-
-      if (!user) {
-        const error = new Error("USER_NOT_FOUND");
-        error.status = 404;
-        throw error;
-      }
-
-      // Get all entity IDs from user
-      const entityIds = user.entities.map((e) => e.entity_id);
-
-      if (entityIds.length === 0) {
-        const response = new ApiResponse(
-          [],
-          "User entities retrieved successfully",
-        );
-        // Add primary_entity_id to the response
-        response.primary_entity_id = user.primary_entity_id;
-        response.count = 0;
-        response.totalPages = 0;
-        response.currentPage = parseInt(page);
-        return res.json(response);
-      }
-
-      // Build query for entities
-      const query = {
-        uuid: { $in: entityIds },
-        is_active: true,
-      };
-
-      // Apply search filter if provided
-      if (search) {
-        query.$or = [
-          { name: { $regex: search, $options: "i" } },
-          { email: { $regex: search, $options: "i" } },
-          { branch: { $regex: search, $options: "i" } },
-          { city: { $regex: search, $options: "i" } },
-          { country: { $regex: search, $options: "i" } },
-        ];
-      }
-
-      const skip = (parseInt(page) - 1) * parseInt(limit);
-
-      // Get paginated entities
-      const [entityDocs, total] = await Promise.all([
-        Entity.find(query).sort({ name: 1 }).skip(skip).limit(parseInt(limit)),
-        Entity.countDocuments(query),
-      ]);
-
-      // Format entities with user-specific data
-      const entities = entityDocs.map((doc) => {
-        const assignment = user.entities.find((e) => e.entity_id === doc.uuid);
-        return {
-          uuid: doc.uuid,
-          name: doc.name,
-          email: doc.email,
-          phone: doc.phone,
-          branch: doc.branch,
-          website: doc.website,
-          address: doc.address,
-          city: doc.city,
-          state: doc.state,
-          country: doc.country,
-          zip_code: doc.zip_code,
-          registration_number: doc.registration_number,
-          tax_id: doc.tax_id,
-          currency: doc.currency,
-          metadata: doc.metadata,
-          is_active: doc.is_active,
-          entity_role: assignment?.role || "member",
-          is_primary: assignment?.is_primary || false,
-          joined_at: assignment?.joined_at,
-        };
-      });
-
-      // Generate pagination links
-      const baseUrl = `${req.protocol}://${req.get("host")}${req.baseUrl}${req.path}`;
-      const pagination = Pagination.generatePaginationResponse(
-        entities,
-        total,
-        parseInt(page),
-        parseInt(limit),
-        baseUrl,
-        req.query,
-      );
-
-      // Create response with entities as results
-      const response = new ApiResponse(
-        entities,
-        "User entities retrieved successfully",
-        pagination,
-      );
-
-      // Add primary_entity_id to the response at root level
-      response.primary_entity_id = user.primary_entity_id;
-
-      return res.json(response);
+      const response = new ApiResponse(result, "User entities retrieved successfully");
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
+
+  // ==================== CURRENT USER ROUTES ====================
+
+  /**
+   * GET /api/users/me/entities
+   * Get current user's entities
+   */
+  getMyEntities = async (req, res) => {
+    try {
+      if (!req.user) {
+        throw { message: "UNAUTHORIZED", status: 401 };
+      }
+
+      const result = await UserService.getUserEntities(req.user.id);
+
+      const response = new ApiResponse(result, "Your entities retrieved successfully");
+      return res.status(200).json(response);
+    } catch (error) {
+      return this.handleError(error, res);
+    }
+  };
+
   /**
    * GET /api/users/me/permissions
    * Get current user's permissions
@@ -398,30 +410,37 @@ class UserController {
   getMyPermissions = async (req, res) => {
     try {
       if (!req.user) {
-        const error = new Error("UNAUTHORIZED");
-        error.status = 401;
-        throw error;
+        throw { message: "UNAUTHORIZED", status: 401 };
       }
 
-      const user = await UserService.getUserByUuid(req.user.uuid);
+      const user = await UserService.getUserById(req.user.id);
+
+      const permissionsArray = user.permissions
+        ? Object.keys(user.permissions).filter(key => user.permissions[key])
+        : [];
 
       const response = new ApiResponse(
         {
           role: user.role,
           permissions: user.permissions || {},
-          permissions_array: user.permissions
-            ? Object.keys(user.permissions).filter(
-                (key) => user.permissions[key],
-              )
-            : [],
+          permissions_array: permissionsArray,
+          entities: user.entities.map(e => ({
+            entity_id: e.entity_id,
+            branch_id: e.branch_id,
+            role: e.role,
+            is_primary: e.is_primary,
+            permissions: e.permissions || {},
+          })),
         },
-        "User permissions retrieved successfully",
+        "User permissions retrieved successfully"
       );
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
+
+  // ==================== ERROR HANDLER ====================
 
   /**
    * Handle errors
@@ -432,7 +451,7 @@ class UserController {
     const errorMap = {
       MISSING_REQUIRED_FIELDS: {
         status: 400,
-        message: "Name, email, password, and confirm password are required",
+        message: "First name, last name, email, and password are required",
       },
       PASSWORD_MISMATCH: { status: 400, message: "Passwords do not match" },
       PASSWORD_TOO_SHORT: {
@@ -457,12 +476,38 @@ class UserController {
         status: 403,
         message: "You cannot deactivate your own account",
       },
-      ENTITY_ID_REQUIRED: { status: 400, message: "Entity ID is required" },
-      ENTITIES_ARRAY_REQUIRED: {
+      ENTITY_ID_REQUIRED: {
         status: 400,
-        message: "Entities array is required with at least one entity",
+        message: "Entity ID is required",
       },
-      ENTITY_NOT_FOUND: { status: 404, message: "Entity not found" },
+      BRANCH_ID_REQUIRED: {
+        status: 400,
+        message: "Branch ID is required",
+      },
+      ENTITY_NOT_FOUND: {
+        status: 404,
+        message: "Entity not found",
+      },
+      ENTITY_HAS_NO_BRANCHES: {
+        status: 400,
+        message: "Entity has no branches to assign",
+      },
+      ALL_BRANCHES_ALREADY_ASSIGNED: {
+        status: 409,
+        message: "All branches are already assigned to this user",
+      },
+      NO_BRANCHES_ADDED: {
+        status: 400,
+        message: "No valid branches were added",
+      },
+      NO_VALID_ENTITIES_FOUND: {
+        status: 400,
+        message: "No valid entities found to assign",
+      },
+      ENTITY_NOT_FOUND_IN_USER: {
+        status: 404,
+        message: "Entity not found in user's assignments",
+      },
       ENTITY_ALREADY_ASSIGNED: {
         status: 409,
         message: "Entity is already assigned to this user",
@@ -471,14 +516,19 @@ class UserController {
         status: 400,
         message: "New password and confirm password are required",
       },
+      MISSING_PASSWORD_FIELDS: {
+        status: 400,
+        message: "Current password, new password, and confirm password are required",
+      },
+      INVALID_CURRENT_PASSWORD: {
+        status: 401,
+        message: "Current password is incorrect",
+      },
       UNAUTHORIZED: { status: 401, message: "Authentication required" },
       FORBIDDEN: {
         status: 403,
         message: "You do not have permission to perform this action",
       },
-      INVALID_ENTITY_ID: { status: 400, message: "Invalid entity ID format" },
-      PERMISSION_DENIED: { status: 403, message: "Insufficient permissions" },
-      VALIDATION_ERROR: { status: 400, message: "Validation error occurred" },
       DATABASE_ERROR: { status: 500, message: "Database operation failed" },
     };
 
@@ -486,7 +536,7 @@ class UserController {
     if (error.name === "ValidationError") {
       const messages = Object.values(error.errors).map((err) => err.message);
       const errorResponse = new ErrorResponse(
-        "Validation error: " + messages.join(", "),
+        "Validation error: " + messages.join(", ")
       );
       return res.status(400).json(errorResponse);
     }
@@ -495,7 +545,7 @@ class UserController {
     if (error.code === 11000) {
       const field = Object.keys(error.keyPattern)[0];
       const errorResponse = new ErrorResponse(
-        `${field.charAt(0).toUpperCase() + field.slice(1)} already exists`,
+        `${field.charAt(0).toUpperCase() + field.slice(1)} already exists`
       );
       return res.status(409).json(errorResponse);
     }

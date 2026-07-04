@@ -7,28 +7,14 @@ const Pagination = require("../utils/pagination");
 class InventoryController {
   /**
    * GET /api/inventory
-   * Get all inventory items with pagination
+   * Get all inventory items with pagination and filters
    */
-  // controllers/inventoryController.js
-
   getItems = async (req, res) => {
     try {
       const entityId = getCurrentEntity(req);
-      // 🔥 Check if entity ID is valid
+      
       if (!entityId) {
-        console.warn("⚠️ No entity ID found in request");
-        // Return empty results with clear message
-        const response = new ApiResponse(
-          [],
-          "No entity ID provided. Please select an entity.",
-          {
-            count: 0,
-            page: parseInt(req.query.page) || 1,
-            limit: parseInt(req.query.limit) || 10,
-            totalPages: 0,
-          },
-        );
-        return res.status(400).json(response);
+        throw new Error('ENTITY_ID_REQUIRED');
       }
 
       const {
@@ -36,31 +22,36 @@ class InventoryController {
         limit = 10,
         search,
         type,
+        branch_id,
         min_quantity,
         max_quantity,
         min_price,
         max_price,
         stock_status,
         supplier,
+        category,
       } = req.query;
+
+      const filters = {
+        branch_id,
+        search,
+        type,
+        category,
+        min_quantity: min_quantity ? parseInt(min_quantity) : undefined,
+        max_quantity: max_quantity ? parseInt(max_quantity) : undefined,
+        min_price: min_price ? parseFloat(min_price) : undefined,
+        max_price: max_price ? parseFloat(max_price) : undefined,
+        stock_status,
+        supplier,
+      };
 
       const result = await InventoryService.getItems(
         entityId,
-        {
-          search,
-          type,
-          min_quantity,
-          max_quantity,
-          min_price,
-          max_price,
-          stock_status,
-          supplier,
-        },
+        filters,
         parseInt(page),
         parseInt(limit),
       );
 
-      // Generate pagination links
       const baseUrl = `${req.protocol}://${req.get("host")}${req.baseUrl}${req.path}`;
       const pagination = Pagination.generatePaginationResponse(
         result.items,
@@ -76,29 +67,33 @@ class InventoryController {
         "Inventory items retrieved successfully",
         pagination,
       );
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
-      console.error("❌ Error in getItems:", error);
+      console.error("Error in getItems:", error);
       return this.handleError(error, res);
     }
   };
 
   /**
-   * GET /api/inventory/:uuid
-   * Get inventory item by UUID
+   * GET /api/inventory/:id
+   * Get inventory item by ID
    */
   getItem = async (req, res) => {
     try {
-      const { uuid } = req.params;
+      const { id } = req.params;
       const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
+      }
 
-      const item = await InventoryService.getItemByUuid(entityId, uuid);
+      const item = await InventoryService.getItemById(entityId, id);
 
       const response = new ApiResponse(
         item,
         "Inventory item retrieved successfully",
       );
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
@@ -112,6 +107,10 @@ class InventoryController {
     try {
       const { partNumber } = req.params;
       const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
+      }
 
       const item = await InventoryService.getItemByPartNumber(
         entityId,
@@ -122,7 +121,7 @@ class InventoryController {
         item,
         "Inventory item retrieved successfully",
       );
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
@@ -135,15 +134,20 @@ class InventoryController {
   getLowStockItems = async (req, res) => {
     try {
       const entityId = getCurrentEntity(req);
-      const { page = 1, limit = 10 } = req.query;
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
+      }
+
+      const { page = 1, limit = 10, branch_id } = req.query;
 
       const result = await InventoryService.getLowStockItems(
         entityId,
+        branch_id,
         parseInt(page),
         parseInt(limit),
       );
 
-      // Generate pagination links
       const baseUrl = `${req.protocol}://${req.get("host")}${req.baseUrl}${req.path}`;
       const pagination = Pagination.generatePaginationResponse(
         result.items,
@@ -159,7 +163,7 @@ class InventoryController {
         "Low stock items retrieved successfully",
         pagination,
       );
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
@@ -172,14 +176,20 @@ class InventoryController {
   getInventoryStats = async (req, res) => {
     try {
       const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
+      }
 
-      const stats = await InventoryService.getInventoryStats(entityId);
+      const { branch_id } = req.query;
+
+      const stats = await InventoryService.getInventoryStats(entityId, branch_id);
 
       const response = new ApiResponse(
         stats,
         "Inventory statistics retrieved successfully",
       );
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
@@ -192,15 +202,25 @@ class InventoryController {
   createItem = async (req, res) => {
     try {
       const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
+      }
+
       const itemData = req.body;
 
-      const item = await InventoryService.createItem(entityId, itemData, req);
+      // Validate branch_id
+      if (!itemData.branch_id) {
+        throw new Error('BRANCH_ID_REQUIRED');
+      }
+
+      const item = await InventoryService.createItem(entityId, itemData, req.user);
 
       const response = new ApiResponse(
         item,
         "Inventory item created successfully",
       );
-      return res.json(response);
+      return res.status(201).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
@@ -213,94 +233,115 @@ class InventoryController {
   bulkCreateItems = async (req, res) => {
     try {
       const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
+      }
+
       const { items } = req.body;
 
       if (!items || !Array.isArray(items) || items.length === 0) {
-        const error = new Error("ITEMS_ARRAY_REQUIRED");
-        error.status = 400;
-        throw error;
+        throw new Error('ITEMS_ARRAY_REQUIRED');
       }
 
       const result = await InventoryService.bulkCreateItems(
         entityId,
         items,
-        req,
+        req.user,
       );
 
       const response = new ApiResponse(
         result,
         "Bulk inventory creation completed",
       );
-      return res.json(response);
+      return res.status(201).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * PUT /api/inventory/:uuid
+   * PUT /api/inventory/:id
    * Update inventory item
    */
   updateItem = async (req, res) => {
     try {
-      const { uuid } = req.params;
+      const { id } = req.params;
       const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
+      }
+
       const updateData = req.body;
 
       const item = await InventoryService.updateItem(
         entityId,
-        uuid,
+        id,
         updateData,
-        req,
+        req.user,
       );
 
       const response = new ApiResponse(
         item,
         "Inventory item updated successfully",
       );
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * PATCH /api/inventory/:uuid/stock
+   * PATCH /api/inventory/:id/stock
    * Adjust stock quantity
    */
   adjustStock = async (req, res) => {
     try {
-      const { uuid } = req.params;
+      const { id } = req.params;
       const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
+      }
+
       const adjustmentData = req.body;
+
+      if (adjustmentData.quantity === undefined) {
+        throw new Error('QUANTITY_REQUIRED');
+      }
 
       const item = await InventoryService.adjustStock(
         entityId,
-        uuid,
+        id,
         adjustmentData,
-        req,
+        req.user,
       );
 
       const response = new ApiResponse(item, "Stock adjusted successfully");
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
   };
 
   /**
-   * DELETE /api/inventory/:uuid
+   * DELETE /api/inventory/:id
    * Delete inventory item
    */
   deleteItem = async (req, res) => {
     try {
-      const { uuid } = req.params;
+      const { id } = req.params;
       const entityId = getCurrentEntity(req);
+      
+      if (!entityId) {
+        throw new Error('ENTITY_ID_REQUIRED');
+      }
 
-      const result = await InventoryService.deleteItem(entityId, uuid, req);
+      const result = await InventoryService.deleteItem(entityId, id, req.user);
 
       const response = new ApiResponse(null, result.message);
-      return res.json(response);
+      return res.status(200).json(response);
     } catch (error) {
       return this.handleError(error, res);
     }
@@ -313,28 +354,15 @@ class InventoryController {
     console.error("Inventory Controller Error:", error);
 
     const errorMap = {
-      NAME_REQUIRED: { status: 400, message: "Item name is required" },
-      PART_NUMBER_ALREADY_EXISTS: {
-        status: 409,
-        message: "Part number already exists",
-      },
-      INVENTORY_ITEM_NOT_FOUND: {
-        status: 404,
-        message: "Inventory item not found",
-      },
-      QUANTITY_REQUIRED: {
-        status: 400,
-        message: "Quantity is required for stock adjustment",
-      },
-      INSUFFICIENT_STOCK: {
-        status: 400,
-        message: "Insufficient stock for this operation",
-      },
-      ITEMS_ARRAY_REQUIRED: {
-        status: 400,
-        message: "Items array is required for bulk creation",
-      },
-      ENTITY_ID_REQUIRED: { status: 400, message: "Entity ID is required" },
+      'ENTITY_ID_REQUIRED': { status: 400, message: "Entity ID is required. Please provide X-Entity header" },
+      'BRANCH_ID_REQUIRED': { status: 400, message: "Branch ID is required" },
+      'NAME_REQUIRED': { status: 400, message: "Item name is required" },
+      'PART_NUMBER_ALREADY_EXISTS': { status: 409, message: "Part number already exists" },
+      'INVENTORY_ITEM_NOT_FOUND': { status: 404, message: "Inventory item not found" },
+      'QUANTITY_REQUIRED': { status: 400, message: "Quantity is required for stock adjustment" },
+      'INSUFFICIENT_STOCK': { status: 400, message: "Insufficient stock for this operation" },
+      'ITEMS_ARRAY_REQUIRED': { status: 400, message: "Items array is required for bulk creation" },
+      'INVALID_ITEM_DATA': { status: 400, message: "Invalid item data" },
     };
 
     // Check for MongoDB duplicate key error

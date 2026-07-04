@@ -8,6 +8,18 @@ const ActivityActions = {
   SESSION_EXPIRED: 'SESSION_EXPIRED',
   PASSWORD_CHANGED: 'PASSWORD_CHANGED',
   EMAIL_VERIFIED: 'EMAIL_VERIFIED',
+  // User management
+  USER_CREATED: 'USER_CREATED',
+  USER_UPDATED: 'USER_UPDATED',
+  USER_DEACTIVATED: 'USER_DEACTIVATED',
+  USER_DELETED: 'USER_DELETED',
+  USER_ROLE_CHANGED: 'USER_ROLE_CHANGED',
+  
+  //Expenses
+  EXPENSE_CREATED: 'EXPENSE_CREATED',
+  EXPENSE_UPDATED: 'EXPENSE_UPDATED',
+  EXPENSE_DELETED: 'EXPENSE_DELETED',
+  EXPENSE_PAID: 'EXPENSE_PAID',
 
   // Inventory
   INVENTORY_CREATED: 'INVENTORY_CREATED',
@@ -22,20 +34,18 @@ const ActivityActions = {
   // Assembly
   ASSEMBLY_BUILT: 'ASSEMBLY_BUILT',
 
-  // User management
-  USER_CREATED: 'USER_CREATED',
-  USER_UPDATED: 'USER_UPDATED',
-  USER_DEACTIVATED: 'USER_DEACTIVATED',
-  USER_ROLE_CHANGED: 'USER_ROLE_CHANGED',
-
   // Settings
   SETTINGS_UPDATED: 'SETTINGS_UPDATED',
 
   DASHBOARD_VIEW: 'DASHBOARD_VIEW',
   
   ENTITY_CREATED: 'ENTITY_CREATED',
+  ENTITY_ASSIGNED: 'ENTITY_ASSIGNED',
   ENTITY_UPDATED: 'ENTITY_UPDATED',
   ENTITY_DELETED: 'ENTITY_DELETED',
+  BRANCH_CREATED: 'BRANCH_CREATED',
+  BRANCH_UPDATED: 'BRANCH_UPDATED',
+  BRANCH_DELETED: 'BRANCH_DELETED',
 };
 
 const ActivityLogSchema = new mongoose.Schema(
@@ -48,7 +58,7 @@ const ActivityLogSchema = new mongoose.Schema(
     },
     user_name: { type: String }, // denormalized for fast reads
     user_role: { type: String },
-    uuid: { type: String, unique: true, default: randomUUID() },
+    id: { type: String, unique: true, default: randomUUID() },
     action: {
       type: String,
       enum: Object.values(ActivityActions),

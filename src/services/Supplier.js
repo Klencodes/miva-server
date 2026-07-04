@@ -67,10 +67,10 @@ class SupplierService {
   }
 
   /**
-   * Get supplier by UUID
+   * Get supplier by ID
    */
-  async getSupplierByUuid(uuid) {
-    const supplier = await Supplier.findOne({ uuid });
+  async getSupplierById(id) {
+    const supplier = await Supplier.findOne({ id });
     if (!supplier) {
       throw new Error('SUPPLIER_NOT_FOUND');
     }
@@ -159,8 +159,8 @@ class SupplierService {
       notes: notes || '',
       status,
       metadata: metadata || {},
-      created_by: req.user?.uuid || null,
-      updated_by: req.user?.uuid || null,
+      created_by: req.user?.id || null,
+      updated_by: req.user?.id || null,
     });
 
     await supplier.save();
@@ -172,7 +172,7 @@ class SupplierService {
       action: 'supplier_created',
       description: `Supplier created: ${supplier.name}`,
       metadata: {
-        supplier_id: supplier.uuid,
+        supplier_id: supplier.id,
         supplier_name: supplier.name,
         email: supplier.email,
         created_by: req.user?.email || 'system',
@@ -187,8 +187,8 @@ class SupplierService {
   /**
    * Update a supplier
    */
-  async updateSupplier(uuid, data, req) {
-    const supplier = await Supplier.findOne({ uuid });
+  async updateSupplier(id, data, req) {
+    const supplier = await Supplier.findOne({ id });
     if (!supplier) {
       throw new Error('SUPPLIER_NOT_FOUND');
     }
@@ -216,7 +216,7 @@ class SupplierService {
     if (email && email.toLowerCase() !== supplier.email) {
       const existingEmail = await Supplier.findOne({ 
         email: email.toLowerCase(),
-        uuid: { $ne: uuid }
+        id: { $ne: id }
       });
       if (existingEmail) {
         throw new Error('EMAIL_ALREADY_EXISTS');
@@ -227,7 +227,7 @@ class SupplierService {
     if (tax_id && tax_id !== supplier.tax_id) {
       const existingTax = await Supplier.findOne({ 
         tax_id: tax_id,
-        uuid: { $ne: uuid }
+        id: { $ne: id }
       });
       if (existingTax) {
         throw new Error('TAX_ID_ALREADY_EXISTS');
@@ -238,7 +238,7 @@ class SupplierService {
     if (registration_number && registration_number !== supplier.registration_number) {
       const existingReg = await Supplier.findOne({ 
         registration_number: registration_number,
-        uuid: { $ne: uuid }
+        id: { $ne: id }
       });
       if (existingReg) {
         throw new Error('REGISTRATION_NUMBER_ALREADY_EXISTS');
@@ -263,7 +263,7 @@ class SupplierService {
       supplier.metadata = { ...supplier.metadata, ...metadata };
     }
 
-    supplier.updated_by = req.user?.uuid || null;
+    supplier.updated_by = req.user?.id || null;
     await supplier.save();
 
     await logActivity({
@@ -273,7 +273,7 @@ class SupplierService {
       action: 'supplier_updated',
       description: `Supplier updated: ${supplier.name}`,
       metadata: {
-        supplier_id: supplier.uuid,
+        supplier_id: supplier.id,
         supplier_name: supplier.name,
         updated_fields: Object.keys(data),
         updated_by: req.user?.email || 'system',
@@ -288,8 +288,8 @@ class SupplierService {
   /**
    * Delete a supplier
    */
-  async deleteSupplier(uuid, req) {
-    const supplier = await Supplier.findOne({ uuid });
+  async deleteSupplier(id, req) {
+    const supplier = await Supplier.findOne({ id });
     if (!supplier) {
       throw new Error('SUPPLIER_NOT_FOUND');
     }
@@ -303,7 +303,7 @@ class SupplierService {
       action: 'supplier_deleted',
       description: `Supplier deleted: ${supplier.name}`,
       metadata: {
-        supplier_id: supplier.uuid,
+        supplier_id: supplier.id,
         supplier_name: supplier.name,
         deleted_by: req.user?.email || 'system',
       },

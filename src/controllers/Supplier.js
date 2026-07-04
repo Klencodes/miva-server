@@ -51,12 +51,12 @@ class SupplierController {
   }
 
   /**
-   * Get supplier by UUID
+   * Get supplier by ID
    */
-  async getSupplierByUuid(req, res) {
+  async getSupplierById(req, res) {
     try {
-      const { uuid } = req.params;
-      const supplier = await SupplierService.getSupplierByUuid(uuid);
+      const { id } = req.params;
+      const supplier = await SupplierService.getSupplierById(id);
 
       const response = new ApiResponse(supplier, "Supplier retrieved successfully");
       return res.json(response);
@@ -85,10 +85,10 @@ class SupplierController {
    */
   async updateSupplier(req, res) {
     try {
-      const { uuid } = req.params;
+      const { id } = req.params;
       const data = req.body;
 
-      const supplier = await SupplierService.updateSupplier(uuid, data, req);
+      const supplier = await SupplierService.updateSupplier(id, data, req);
 
       const response = new ApiResponse(supplier, "Supplier updated successfully");
       return res.json(response);
@@ -102,8 +102,8 @@ class SupplierController {
    */
   async deleteSupplier(req, res) {
     try {
-      const { uuid } = req.params;
-      const result = await SupplierService.deleteSupplier(uuid, req);
+      const { id } = req.params;
+      const result = await SupplierService.deleteSupplier(id, req);
 
       const response = new ApiResponse(null, result.message);
       return res.json(response);

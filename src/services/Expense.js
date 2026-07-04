@@ -1,7 +1,6 @@
-// src/services/ExpenseService.js
-
+// services/ExpenseService.js
 const Expense = require('../models/Expense');
-const { logActivity, ActivityActions } = require("../utils/activityLogger");
+const { logActivity, ActivityActions } = require('../utils/activityLogger');
 
 class ExpenseService {
   /**
@@ -13,87 +12,110 @@ class ExpenseService {
   }
 
   /**
-   * Build a MongoDB entity match object from an entityId string.
-   * Returns {} when entityId is null (= all entities).
+   * Build match query with common filters
    */
-  _entityMatch(entityId) {
-    return entityId ? { entity_id: entityId } : {};
-  }
+  _buildMatchQuery(filters = {}) {
+    const { entity_id, branch_id, start_date, end_date, status, category, search } = filters;
+    
+    if (!entity_id) {
+      throw new Error('ENTITY_ID_REQUIRED');
+    }
 
-  /**
-   * Apply date filters to a query
-   */
-  _applyDateFilters(query, dateFilter) {
-    if (Object.keys(dateFilter).length > 0) {
-      const dateQuery = {};
-      if (dateFilter.$gte) dateQuery.$gte = dateFilter.$gte;
-      if (dateFilter.$lte) dateQuery.$lte = dateFilter.$lte;
-      
-      if (Object.keys(dateQuery).length > 0) {
-        query.date = dateQuery;
+    const matchQuery = { entity_id };
+    
+    if (branch_id) {
+      matchQuery.branch_id = branch_id;
+    }
+
+    if (status) {
+      matchQuery.status = status;
+    }
+
+    if (category) {
+      matchQuery.category = category;
+    }
+
+    // Date filter
+    if (start_date || end_date) {
+      matchQuery.date = {};
+      if (start_date) {
+        const start = new Date(start_date);
+        start.setHours(0, 0, 0, 0);
+        matchQuery.date.$gte = start;
+      }
+      if (end_date) {
+        const end = new Date(end_date);
+        end.setHours(23, 59, 59, 999);
+        matchQuery.date.$lte = end;
       }
     }
-    return query;
+
+    // Search filter
+    if (search) {
+      matchQuery.$or = [
+        { title: { $regex: search, $options: 'i' } },
+        { description: { $regex: search, $options: 'i' } },
+        { vendor: { $regex: search, $options: 'i' } },
+        { category: { $regex: search, $options: 'i' } },
+      ];
+    }
+
+    return matchQuery;
   }
 
-  /**
-   * Generate UUID
-   */
-  _generateUUID() {
-    const prefix = 'EXP';
-    const timestamp = Date.now().toString(36).toUpperCase();
-    const random = Math.random().toString(36).substring(2, 6).toUpperCase();
-    return `${prefix}-${timestamp}-${random}`;
-  }
+  // ==================== CRUD OPERATIONS ====================
 
   /**
    * Create a new expense
    */
-  async createExpense(data, user, req = null) {
+  async createExpense(data, user) {
     try {
+      const { entity_id, branch_id, title, amount, category, ...rest } = data;
+
+      if (!entity_id) throw new Error('ENTITY_ID_REQUIRED');
+      if (!branch_id) throw new Error('BRANCH_ID_REQUIRED');
+      if (!title) throw new Error('TITLE_REQUIRED');
+      if (!amount || amount <= 0) throw new Error('AMOUNT_REQUIRED');
+      if (!category) throw new Error('CATEGORY_REQUIRED');
+
       const expense = new Expense({
-        uuid: this._generateUUID(),
-        entity_id: data.entity_id || user?.primary_entity_id,
-        title: data.title,
-        description: data.description,
-        amount: this.formatCurrency(data.amount),
-        category: data.category,
-        sub_category: data.sub_category,
-        date: data.date || new Date(),
-        payment_method: data.payment_method || 'cash',
+        entity_id,
+        branch_id,
+        branch_name: rest.branch_name || 'Unknown Branch',
+        title,
+        description: rest.description,
+        amount: this.formatCurrency(amount),
+        category,
+        sub_category: rest.sub_category,
+        date: rest.date || new Date(),
+        payment_method: rest.payment_method || 'cash',
         status: 'pending',
-        vendor: data.vendor,
-        vendor_contact: data.vendor_contact,
-        receipt_url: data.receipt_url,
-        receipt_public_id: data.receipt_public_id,
-        created_by: user?.uuid || user?._id || 'system',
-        created_by_name: user?.name || 'System',
-        metadata: data.metadata || {},
+        vendor: rest.vendor,
+        vendor_contact: rest.vendor_contact,
+        receipt_url: rest.receipt_url,
+        created_by: user?.id || 'system',
+        metadata: rest.metadata || {},
       });
 
       await expense.save();
 
-      if (req) {
-        await logActivity({
-          user_id: user?.uuid || user?._id || null,
-          user_name: user?.name || 'system',
-          user_role: user?.role || 'system',
-          action: ActivityActions.EXPENSE_CREATE,
-          description: `Expense created: ${expense.title}`,
-          metadata: {
-            expense_id: expense.uuid,
-            amount: expense.amount,
-            category: expense.category,
-            entity_id: expense.entity_id,
-          },
-          req,
-          status: 'success',
-        });
-      }
+      await logActivity({
+        user_id: user?.id || null,
+        user_name: user?.name || 'system',
+        user_role: user?.role || 'system',
+        action: ActivityActions.EXPENSE_CREATE,
+        description: `Expense created: ${expense.title}`,
+        metadata: {
+          expense_id: expense.id,
+          amount: expense.amount,
+          category: expense.category,
+          branch_id: expense.branch_id,
+          entity_id: expense.entity_id,
+        },
+        status: 'success',
+      });
 
-      const expenseObj = expense.toObject ? expense.toObject() : expense;
-      expenseObj.amount = this.formatCurrency(expenseObj.amount);
-      return expenseObj;
+      return expense.toObject ? expense.toObject() : expense;
     } catch (error) {
       console.error('Error creating expense:', error);
       throw error;
@@ -101,24 +123,20 @@ class ExpenseService {
   }
 
   /**
-   * Get expense by UUID
+   * Get expense by ID
    */
-  async getExpenseByUuid(uuid, entityId = null) {
+  async getExpenseById(id, entityId) {
     try {
-      const query = { uuid };
-      if (entityId) {
-        query.entity_id = entityId;
-      }
+      if (!entityId) throw new Error('ENTITY_ID_REQUIRED');
 
+      const query = { id, entity_id: entityId };
       const expense = await Expense.findOne(query);
 
       if (!expense) {
         throw new Error('EXPENSE_NOT_FOUND');
       }
 
-      const expenseObj = expense.toObject ? expense.toObject() : expense;
-      expenseObj.amount = this.formatCurrency(expenseObj.amount);
-      return expenseObj;
+      return expense.toObject ? expense.toObject() : expense;
     } catch (error) {
       console.error('Error getting expense:', error);
       throw error;
@@ -126,91 +144,29 @@ class ExpenseService {
   }
 
   /**
-   * Get expenses with filters
+   * Get expenses with pagination and filters
    */
   async getExpenses(filters = {}, pagination = {}) {
     try {
       const { page = 1, limit = 10, sort_by = 'created_at', sort_order = 'desc' } = pagination;
-      const { entity_id, search, category, status, payment_method, vendor, start_date, end_date } = filters;
-
-      const query = {};
-
-      // Entity filter
-      if (entity_id) {
-        query.entity_id = entity_id;
-      }
-
-      // Search filter
-      if (search) {
-        query.$or = [
-          { title: { $regex: search, $options: 'i' } },
-          { description: { $regex: search, $options: 'i' } },
-          { vendor: { $regex: search, $options: 'i' } },
-        ];
-      }
-
-      // Category filter
-      if (category) {
-        query.category = category;
-      }
-
-      // Status filter - only allow pending or paid
-      if (status) {
-        const validStatuses = ['pending', 'paid'];
-        if (validStatuses.includes(status)) {
-          query.status = status;
-        }
-      } else {
-        query.status = { $in: ['pending', 'paid'] };
-      }
-
-      // Payment method filter
-      if (payment_method) {
-        query.payment_method = payment_method;
-      }
-
-      // Vendor filter
-      if (vendor) {
-        query.vendor = { $regex: vendor, $options: 'i' };
-      }
-
-      // Date range filter
-      const dateFilter = {};
-      if (start_date) {
-        const start = new Date(start_date);
-        start.setHours(0, 0, 0, 0);
-        dateFilter.$gte = start;
-      }
-      if (end_date) {
-        const end = new Date(end_date);
-        end.setHours(23, 59, 59, 999);
-        dateFilter.$lte = end;
-      }
-      if (Object.keys(dateFilter).length > 0) {
-        query.date = dateFilter;
-      }
+      
+      const matchQuery = this._buildMatchQuery(filters);
 
       const skip = (page - 1) * limit;
       const sortOptions = {};
       sortOptions[sort_by] = sort_order === 'desc' ? -1 : 1;
 
       const [expenses, total] = await Promise.all([
-        Expense.find(query)
+        Expense.find(matchQuery)
           .sort(sortOptions)
           .skip(skip)
           .limit(limit)
           .lean(),
-        Expense.countDocuments(query),
+        Expense.countDocuments(matchQuery),
       ]);
 
-      // Format currency values in expenses
-      const formattedExpenses = expenses.map(exp => ({
-        ...exp,
-        amount: this.formatCurrency(exp.amount || 0),
-      }));
-
       return {
-        expenses: formattedExpenses,
+        expenses,
         count: total,
         page,
         limit,
@@ -225,15 +181,17 @@ class ExpenseService {
   /**
    * Update expense
    */
-  async updateExpense(uuid, data, user, req = null) {
+  async updateExpense(id, data, user, entityId) {
     try {
-      const expense = await Expense.findOne({ uuid });
+      if (!entityId) throw new Error('ENTITY_ID_REQUIRED');
+
+      const query = { id, entity_id: entityId };
+      const expense = await Expense.findOne(query);
 
       if (!expense) {
         throw new Error('EXPENSE_NOT_FOUND');
       }
 
-      // Check if expense can be edited (only pending expenses can be edited)
       if (expense.status !== 'pending') {
         throw new Error('EXPENSE_NOT_EDITABLE');
       }
@@ -249,48 +207,39 @@ class ExpenseService {
       if (data.payment_method) updatedFields.payment_method = data.payment_method;
       if (data.vendor !== undefined) updatedFields.vendor = data.vendor;
       if (data.vendor_contact !== undefined) updatedFields.vendor_contact = data.vendor_contact;
-      if (data.receipt_url) updatedFields.receipt_url = data.receipt_url;
-      if (data.receipt_public_id) updatedFields.receipt_public_id = data.receipt_public_id;
+      if (data.receipt_url !== undefined) updatedFields.receipt_url = data.receipt_url;
       if (data.metadata) updatedFields.metadata = data.metadata;
 
-      // Handle status transitions - only pending -> paid
       if (data.status && data.status !== expense.status) {
         if (expense.status === 'pending' && data.status === 'paid') {
           updatedFields.status = 'paid';
-          updatedFields.paid_by = user?.uuid || user?._id || 'system';
-          updatedFields.paid_by_name = user?.name || 'System';
-          updatedFields.paid_at = new Date();
         } else {
           throw new Error('INVALID_STATUS_TRANSITION');
         }
       }
 
       const updatedExpense = await Expense.findOneAndUpdate(
-        { uuid },
+        { id },
         { $set: updatedFields },
         { new: true, runValidators: true }
       );
 
-      if (req) {
-        await logActivity({
-          user_id: user?.uuid || user?._id || null,
-          user_name: user?.name || 'system',
-          user_role: user?.role || 'system',
-          action: ActivityActions.EXPENSE_UPDATE,
-          description: `Expense updated: ${updatedExpense.title}`,
-          metadata: {
-            expense_id: updatedExpense.uuid,
-            status: updatedExpense.status,
-            entity_id: updatedExpense.entity_id,
-          },
-          req,
-          status: 'success',
-        });
-      }
+      await logActivity({
+        user_id: user?.id || null,
+        user_name: user?.name || 'system',
+        user_role: user?.role || 'system',
+        action: ActivityActions.EXPENSE_UPDATE,
+        description: `Expense updated: ${updatedExpense.title}`,
+        metadata: {
+          expense_id: updatedExpense.id,
+          status: updatedExpense.status,
+          branch_id: updatedExpense.branch_id,
+          entity_id: updatedExpense.entity_id,
+        },
+        status: 'success',
+      });
 
-      const expenseObj = updatedExpense.toObject ? updatedExpense.toObject() : updatedExpense;
-      expenseObj.amount = this.formatCurrency(expenseObj.amount);
-      return expenseObj;
+      return updatedExpense.toObject ? updatedExpense.toObject() : updatedExpense;
     } catch (error) {
       console.error('Error updating expense:', error);
       throw error;
@@ -298,54 +247,45 @@ class ExpenseService {
   }
 
   /**
-   * Mark expense as paid (directly from pending to paid)
+   * Mark expense as paid
    */
-  async markExpenseAsPaid(uuid, user, req = null) {
+  async markExpenseAsPaid(id, user, entityId) {
     try {
-      const expense = await Expense.findOne({ uuid });
+      if (!entityId) throw new Error('ENTITY_ID_REQUIRED');
+
+      const query = { id, entity_id: entityId };
+      const expense = await Expense.findOne(query);
 
       if (!expense) {
         throw new Error('EXPENSE_NOT_FOUND');
       }
 
-      // Only pending expenses can be marked as paid
       if (expense.status !== 'pending') {
         throw new Error('EXPENSE_NOT_PAYABLE');
       }
 
       const updatedExpense = await Expense.findOneAndUpdate(
-        { uuid },
-        {
-          $set: {
-            status: 'paid',
-            paid_by: user?.uuid || user?._id || 'system',
-            paid_by_name: user?.name || 'System',
-            paid_at: new Date(),
-          },
-        },
+        { id },
+        { $set: { status: 'paid' } },
         { new: true, runValidators: true }
       );
 
-      if (req) {
-        await logActivity({
-          user_id: user?.uuid || user?._id || null,
-          user_name: user?.name || 'system',
-          user_role: user?.role || 'system',
-          action: ActivityActions.EXPENSE_PAY,
-          description: `Expense marked as paid: ${updatedExpense.title}`,
-          metadata: {
-            expense_id: updatedExpense.uuid,
-            amount: updatedExpense.amount,
-            entity_id: updatedExpense.entity_id,
-          },
-          req,
-          status: 'success',
-        });
-      }
+      await logActivity({
+        user_id: user?.id || null,
+        user_name: user?.name || 'system',
+        user_role: user?.role || 'system',
+        action: ActivityActions.EXPENSE_PAY,
+        description: `Expense marked as paid: ${updatedExpense.title}`,
+        metadata: {
+          expense_id: updatedExpense.id,
+          amount: updatedExpense.amount,
+          branch_id: updatedExpense.branch_id,
+          entity_id: updatedExpense.entity_id,
+        },
+        status: 'success',
+      });
 
-      const expenseObj = updatedExpense.toObject ? updatedExpense.toObject() : updatedExpense;
-      expenseObj.amount = this.formatCurrency(expenseObj.amount);
-      return expenseObj;
+      return updatedExpense.toObject ? updatedExpense.toObject() : updatedExpense;
     } catch (error) {
       console.error('Error marking expense as paid:', error);
       throw error;
@@ -355,37 +295,37 @@ class ExpenseService {
   /**
    * Delete expense
    */
-  async deleteExpense(uuid, user, req = null) {
+  async deleteExpense(id, user, entityId) {
     try {
-      const expense = await Expense.findOne({ uuid });
+      if (!entityId) throw new Error('ENTITY_ID_REQUIRED');
+
+      const query = { id, entity_id: entityId };
+      const expense = await Expense.findOne(query);
 
       if (!expense) {
         throw new Error('EXPENSE_NOT_FOUND');
       }
 
-      // Only allow deletion of pending expenses
       if (expense.status !== 'pending') {
         throw new Error('EXPENSE_NOT_DELETABLE');
       }
 
       await expense.deleteOne();
 
-      if (req) {
-        await logActivity({
-          user_id: user?.uuid || user?._id || null,
-          user_name: user?.name || 'system',
-          user_role: user?.role || 'system',
-          action: ActivityActions.EXPENSE_DELETE,
-          description: `Expense deleted: ${expense.title}`,
-          metadata: {
-            expense_id: expense.uuid,
-            amount: expense.amount,
-            entity_id: expense.entity_id,
-          },
-          req,
-          status: 'success',
-        });
-      }
+      await logActivity({
+        user_id: user?.id || null,
+        user_name: user?.name || 'system',
+        user_role: user?.role || 'system',
+        action: ActivityActions.EXPENSE_DELETE,
+        description: `Expense deleted: ${expense.title}`,
+        metadata: {
+          expense_id: expense.id,
+          amount: expense.amount,
+          branch_id: expense.branch_id,
+          entity_id: expense.entity_id,
+        },
+        status: 'success',
+      });
 
       return { success: true, message: 'Expense deleted successfully' };
     } catch (error) {
@@ -394,59 +334,142 @@ class ExpenseService {
     }
   }
 
-  /**
-   * Get expense statistics
-   */
-  async getExpenseStats(entityId = null, dateFilter = {}) {
-    try {
-      const matchQuery = this._entityMatch(entityId);
-      
-      // Build date filter for MongoDB
-      const mongoDateFilter = {};
-      if (dateFilter.start_date) {
-        const start = new Date(dateFilter.start_date);
-        start.setHours(0, 0, 0, 0);
-        mongoDateFilter.$gte = start;
-      }
-      if (dateFilter.end_date) {
-        const end = new Date(dateFilter.end_date);
-        end.setHours(23, 59, 59, 999);
-        mongoDateFilter.$lte = end;
-      }
-      
-      if (Object.keys(mongoDateFilter).length > 0) {
-        matchQuery.date = mongoDateFilter;
-      }
+  // ==================== COMBINED STATISTICS ====================
 
-      const stats = await Expense.aggregate([
-        { $match: matchQuery },
-        {
-          $group: {
-            _id: null,
-            total_expenses: { $sum: '$amount' },
-            count: { $sum: 1 },
-            avg_amount: { $avg: '$amount' },
-            max_amount: { $max: '$amount' },
-            min_amount: { $min: '$amount' },
+  /**
+   * Get complete expense statistics including:
+   * - Overall stats (total, average, min, max)
+   * - Category breakdown
+   * - Status breakdown
+   * - Monthly trend (optional)
+   */
+  async getExpenseStats(filters = {}, includeMonthlyTrend = false, months = 12) {
+    try {
+      const matchQuery = this._buildMatchQuery(filters);
+
+      // Run all aggregations in parallel
+      const [statsResult, categoryBreakdown, statusBreakdown, monthlyTrend] = await Promise.all([
+        // 1. Overall stats
+        Expense.aggregate([
+          { $match: matchQuery },
+          {
+            $group: {
+              _id: null,
+              total_expenses: { $sum: '$amount' },
+              count: { $sum: 1 },
+              avg_amount: { $avg: '$amount' },
+              max_amount: { $max: '$amount' },
+              min_amount: { $min: '$amount' },
+              pending_count: {
+                $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] }
+              },
+              paid_count: {
+                $sum: { $cond: [{ $eq: ['$status', 'paid'] }, 1, 0] }
+              },
+              pending_amount: {
+                $sum: { $cond: [{ $eq: ['$status', 'pending'] }, '$amount', 0] }
+              },
+              paid_amount: {
+                $sum: { $cond: [{ $eq: ['$status', 'paid'] }, '$amount', 0] }
+              }
+            },
           },
-        },
+        ]),
+
+        // 2. Category breakdown
+        Expense.aggregate([
+          { $match: matchQuery },
+          {
+            $group: {
+              _id: '$category',
+              count: { $sum: 1 },
+              amount: { $sum: '$amount' },
+              pending: {
+                $sum: { $cond: [{ $eq: ['$status', 'pending'] }, '$amount', 0] }
+              },
+              paid: {
+                $sum: { $cond: [{ $eq: ['$status', 'paid'] }, '$amount', 0] }
+              }
+            },
+          },
+          { $sort: { amount: -1 } },
+        ]),
+
+        // 3. Status breakdown
+        Expense.aggregate([
+          { $match: matchQuery },
+          {
+            $group: {
+              _id: '$status',
+              count: { $sum: 1 },
+              amount: { $sum: '$amount' },
+            },
+          },
+        ]),
+
+        // 4. Monthly trend (optional)
+        includeMonthlyTrend ? this._getMonthlyTrend(matchQuery, months) : Promise.resolve([]),
       ]);
 
-      const result = stats[0] || {
+      // Process overall stats
+      const stats = statsResult[0] || {
         total_expenses: 0,
         count: 0,
         avg_amount: 0,
         max_amount: 0,
         min_amount: 0,
+        pending_count: 0,
+        paid_count: 0,
+        pending_amount: 0,
+        paid_amount: 0,
       };
 
-      return {
-        total_expenses: this.formatCurrency(result.total_expenses || 0),
-        count: result.count || 0,
-        avg_amount: this.formatCurrency(result.avg_amount || 0),
-        max_amount: this.formatCurrency(result.max_amount || 0),
-        min_amount: this.formatCurrency(result.min_amount || 0),
+      // Process status breakdown
+      const statusMap = {
+        pending: { status: 'pending', count: 0, amount: 0 },
+        paid: { status: 'paid', count: 0, amount: 0 },
       };
+
+      statusBreakdown.forEach(item => {
+        if (statusMap[item._id]) {
+          statusMap[item._id].count = item.count || 0;
+          statusMap[item._id].amount = this.formatCurrency(item.amount || 0);
+        }
+      });
+
+      // Process category breakdown
+      const categories = categoryBreakdown.map(item => ({
+        category: item._id || 'Unknown',
+        count: item.count || 0,
+        amount: this.formatCurrency(item.amount || 0),
+        pending: this.formatCurrency(item.pending || 0),
+        paid: this.formatCurrency(item.paid || 0),
+      }));
+
+      // Build response
+      const result = {
+        // Overall stats
+        total_expenses: this.formatCurrency(stats.total_expenses || 0),
+        count: stats.count || 0,
+        avg_amount: this.formatCurrency(stats.avg_amount || 0),
+        max_amount: this.formatCurrency(stats.max_amount || 0),
+        min_amount: this.formatCurrency(stats.min_amount || 0),
+        
+        // Status breakdown
+        pending_count: stats.pending_count || 0,
+        paid_count: stats.paid_count || 0,
+        pending_amount: this.formatCurrency(stats.pending_amount || 0),
+        paid_amount: this.formatCurrency(stats.paid_amount || 0),
+        
+        // Detailed breakdowns
+        by_status: Object.values(statusMap),
+        by_category: categories,
+        
+        // Monthly trend (if requested)
+        ...(includeMonthlyTrend && { monthly_trend: monthlyTrend }),
+      };
+
+      return result;
     } catch (error) {
       console.error('Error getting expense stats:', error);
       throw error;
@@ -454,108 +477,143 @@ class ExpenseService {
   }
 
   /**
-   * Get expense categories breakdown
+   * Get monthly trend (helper method)
    */
-  async getExpenseCategoryBreakdown(entityId = null, dateFilter = {}) {
-    try {
-      const matchQuery = this._entityMatch(entityId);
-      
-      // Build date filter for MongoDB
-      const mongoDateFilter = {};
-      if (dateFilter.start_date) {
-        const start = new Date(dateFilter.start_date);
-        start.setHours(0, 0, 0, 0);
-        mongoDateFilter.$gte = start;
-      }
-      if (dateFilter.end_date) {
-        const end = new Date(dateFilter.end_date);
-        end.setHours(23, 59, 59, 999);
-        mongoDateFilter.$lte = end;
-      }
-      
-      if (Object.keys(mongoDateFilter).length > 0) {
-        matchQuery.date = mongoDateFilter;
-      }
+  async _getMonthlyTrend(matchQuery, months = 12) {
+    const startDate = new Date();
+    startDate.setMonth(startDate.getMonth() - months);
+    startDate.setHours(0, 0, 0, 0);
 
-      const breakdown = await Expense.aggregate([
+    const queryWithDate = {
+      ...matchQuery,
+      date: {
+        ...(matchQuery.date || {}),
+        $gte: startDate,
+      },
+    };
+
+    const trend = await Expense.aggregate([
+      { $match: queryWithDate },
+      {
+        $group: {
+          _id: {
+            year: { $year: '$date' },
+            month: { $month: '$date' },
+          },
+          total: { $sum: '$amount' },
+          count: { $sum: 1 },
+          pending: {
+            $sum: { $cond: [{ $eq: ['$status', 'pending'] }, '$amount', 0] }
+          },
+          paid: {
+            $sum: { $cond: [{ $eq: ['$status', 'paid'] }, '$amount', 0] }
+          },
+        },
+      },
+      { $sort: { '_id.year': 1, '_id.month': 1 } },
+    ]);
+
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    return trend.map(item => ({
+      month: `${monthNames[item._id.month - 1]} ${item._id.year}`,
+      total: this.formatCurrency(item.total || 0),
+      count: item.count || 0,
+      pending: this.formatCurrency(item.pending || 0),
+      paid: this.formatCurrency(item.paid || 0),
+    }));
+  }
+
+  // ==================== ADDITIONAL STATS ====================
+
+  /**
+   * Get expense summary by branch
+   */
+  async getExpenseSummaryByBranch(filters = {}) {
+    try {
+      const matchQuery = this._buildMatchQuery(filters);
+
+      const summary = await Expense.aggregate([
         { $match: matchQuery },
         {
           $group: {
-            _id: '$category',
+            _id: '$branch_id',
+            branch_name: { $first: '$branch_name' },
+            total_expenses: { $sum: '$amount' },
             count: { $sum: 1 },
-            amount: { $sum: '$amount' },
+            pending_count: {
+              $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] }
+            },
+            paid_count: {
+              $sum: { $cond: [{ $eq: ['$status', 'paid'] }, 1, 0] }
+            },
+            pending_amount: {
+              $sum: { $cond: [{ $eq: ['$status', 'pending'] }, '$amount', 0] }
+            },
+            paid_amount: {
+              $sum: { $cond: [{ $eq: ['$status', 'paid'] }, '$amount', 0] }
+            },
           },
         },
-        { $sort: { amount: -1 } },
+        { $sort: { total_expenses: -1 } },
       ]);
 
-      return breakdown.map(item => ({
-        category: item._id || 'Unknown',
+      return summary.map(item => ({
+        branch_id: item._id,
+        branch_name: item.branch_name || 'Unknown Branch',
+        total_expenses: this.formatCurrency(item.total_expenses || 0),
         count: item.count || 0,
-        amount: this.formatCurrency(item.amount || 0),
+        pending_count: item.pending_count || 0,
+        paid_count: item.paid_count || 0,
+        pending_amount: this.formatCurrency(item.pending_amount || 0),
+        paid_amount: this.formatCurrency(item.paid_amount || 0),
       }));
     } catch (error) {
-      console.error('Error getting expense category breakdown:', error);
+      console.error('Error getting expense summary by branch:', error);
       throw error;
     }
   }
 
   /**
-   * Get expense status breakdown (only pending and paid)
+   * Get expenses by vendor
    */
-  async getExpenseStatusBreakdown(entityId = null, dateFilter = {}) {
+  async getExpensesByVendor(filters = {}) {
     try {
-      const matchQuery = this._entityMatch(entityId);
-      
-      // Build date filter for MongoDB
-      const mongoDateFilter = {};
-      if (dateFilter.start_date) {
-        const start = new Date(dateFilter.start_date);
-        start.setHours(0, 0, 0, 0);
-        mongoDateFilter.$gte = start;
-      }
-      if (dateFilter.end_date) {
-        const end = new Date(dateFilter.end_date);
-        end.setHours(23, 59, 59, 999);
-        mongoDateFilter.$lte = end;
-      }
-      
-      if (Object.keys(mongoDateFilter).length > 0) {
-        matchQuery.date = mongoDateFilter;
-      }
+      const matchQuery = this._buildMatchQuery(filters);
 
-      const breakdown = await Expense.aggregate([
+      const vendorStats = await Expense.aggregate([
         { $match: matchQuery },
         {
           $group: {
-            _id: '$status',
+            _id: '$vendor',
+            total_spent: { $sum: '$amount' },
             count: { $sum: 1 },
-            amount: { $sum: '$amount' },
+            pending: {
+              $sum: { $cond: [{ $eq: ['$status', 'pending'] }, '$amount', 0] }
+            },
+            paid: {
+              $sum: { $cond: [{ $eq: ['$status', 'paid'] }, '$amount', 0] }
+            },
           },
         },
+        { $sort: { total_spent: -1 } },
       ]);
 
-      const statusMap = {
-        pending: { status: 'pending', count: 0, amount: 0 },
-        paid: { status: 'paid', count: 0, amount: 0 },
-      };
-
-      breakdown.forEach(item => {
-        if (statusMap[item._id]) {
-          statusMap[item._id].count = item.count || 0;
-          statusMap[item._id].amount = this.formatCurrency(item.amount || 0);
-        }
-      });
-
-      return Object.values(statusMap);
+      return vendorStats.map(item => ({
+        vendor: item._id || 'Unknown',
+        total_spent: this.formatCurrency(item.total_spent || 0),
+        count: item.count || 0,
+        pending: this.formatCurrency(item.pending || 0),
+        paid: this.formatCurrency(item.paid || 0),
+      }));
     } catch (error) {
-      console.error('Error getting expense status breakdown:', error);
+      console.error('Error getting expenses by vendor:', error);
       throw error;
     }
   }
 
   /**
-   * Get expense options
+   * Get expense options (categories, statuses, payment methods)
    */
   async getExpenseOptions() {
     try {

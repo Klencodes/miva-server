@@ -19,12 +19,12 @@ router.post('/bulk', CustomerController.bulkCreateCustomers);
 // Get by email
 router.get('/email/:email', CustomerController.getCustomerByEmail);
 
-// Get by UUID
-router.get('/:uuid', CustomerController.getCustomer);
-router.put('/:uuid', CustomerController.updateCustomer);
-router.delete('/:uuid', CustomerController.deleteCustomer);
+// Get by ID
+router.get('/:id', CustomerController.getCustomer);
+router.put('/:id', CustomerController.updateCustomer);
+router.delete('/:id', CustomerController.deleteCustomer);
 
 // Toggle active status
-router.patch('/:uuid/active', CustomerController.toggleCustomerActive);
+router.patch('/:id/active', CustomerController.toggleCustomerActive);
 
 module.exports = router;

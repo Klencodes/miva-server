@@ -383,7 +383,7 @@ forgotPassword = async (email, req) => {
     }
 
     // Get user with password
-    const user = await User.findOne({ uuid: userId }).select("+password");
+    const user = await User.findOne({ id: userId }).select("+password");
 
     if (!user) {
       throw new Error("USER_NOT_FOUND");
@@ -418,7 +418,7 @@ forgotPassword = async (email, req) => {
    * Get current authenticated user
    */
   getCurrentUser = async (userId) => {
-    const user = await User.findOne({ uuid: userId });
+    const user = await User.findOne({ id: userId });
     if (!user) {
       throw new Error("USER_NOT_FOUND");
     }
@@ -437,8 +437,7 @@ forgotPassword = async (email, req) => {
 
     return jwt.sign(
       {
-        id: user.uuid,
-        uuid: user.uuid,
+        id: user.id,
         email: user.email,
         name: user.name,
         role: user.role,
@@ -478,7 +477,7 @@ forgotPassword = async (email, req) => {
     }
     
     return {
-      uuid: userObj.uuid,
+      id: userObj.id,
       name: userObj.name,
       first_name: userObj.first_name,
       last_name: userObj.last_name,

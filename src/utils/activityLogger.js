@@ -1,21 +1,5 @@
 const { ActivityLog, ActivityActions } = require('../models/ActivityLog');
 
-/**
- * Log an activity. Non-blocking — failures are caught silently so they
- * never interrupt the main request flow.
- *
- * @param {Object} params
- * @param {string} params.user_id
- * @param {string} params.user_name
- * @param {string} params.user_role
- * @param {string} params.action   - one of ActivityActions
- * @param {string} [params.resource]
- * @param {string} [params.resource_id]
- * @param {string} [params.description]
- * @param {Object} [params.metadata]
- * @param {import('express').Request} [params.req] - pass to auto-extract IP + UA
- * @param {'success'|'failure'} [params.status='success']
- */
 const logActivity = async ({
   user_id,
   user_name,

@@ -1,22 +1,9 @@
 // middleware/auth.js
 const jwt = require('jsonwebtoken');
-const { logActivity } = require('../utils/activityLogger');
+const { logActivity, ActivityActions } = require('../utils/activityLogger');
 
 const AUTO_LOGOUT_ROLES = ['sales', 'viewer', 'technician'];
 const AUTO_LOGOUT_TTL_SECONDS = 60 * 60;
-
-const ActivityActions = {
-  SESSION_EXPIRED: 'session_expired',
-  LOGIN: 'login',
-  LOGOUT: 'logout',
-  USER_CREATED: 'user_created',
-  USER_UPDATED: 'user_updated',
-  USER_DELETED: 'user_deleted',
-  PASSWORD_CHANGED: 'password_changed',
-  ENTITY_CREATED: 'entity_created',
-  ENTITY_UPDATED: 'entity_updated',
-  ENTITY_DELETED: 'entity_deleted',
-};
 
 const authenticate = async (req, res, next) => {
   try {
@@ -52,8 +39,7 @@ const authenticate = async (req, res, next) => {
 
     // Set user with all decoded data including entities
     req.user = {
-      uuid: decoded.uuid || decoded.id,
-      id: decoded.id || decoded.uuid,
+      id: decoded.id,
       email: decoded.email,
       name: decoded.name,
       role: decoded.role,
