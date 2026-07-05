@@ -9,12 +9,8 @@ const express = require('express');
 const session = require('express-session');
 
 const ALLOWED_ORIGINS = [
-  process.env.FRONTEND_URL,
-  'http://localhost:3000',
-  'http://localhost:4000',
-  'http://localhost:5000',
-  'https://miva-chi.vercel.app',
-  '*'
+  process.env.FRONTEND_URL_DEV,
+  process.env.FRONTEND_URL_LIVE
 ].filter(Boolean); // drop undefined if FRONTEND_URL isn't set
 
 function applyCoreMiddleware(app) {
