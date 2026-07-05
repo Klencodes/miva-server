@@ -823,6 +823,7 @@ class UserService {
         registration_number: org.registration_number,
         tax_id: org.tax_id,
         is_active: org.is_active,
+        currency: org.currency,
         created_at: org.created_at,
         updated_at: org.updated_at,
         // User's role for this entity

@@ -269,12 +269,15 @@ static async createEntity(payload, userId, userInfo = {}) {
     if (!entity) {
       throw new Error("Entity not found");
     }
+    console.log('Payload:', payload);
+    console.log('Metadata:', payload.metadata);
 
     const updated = await Entity.findOneAndUpdate(
       { id },
       { ...payload, updated_by: userId },
       { new: true, runValidators: true }
     );
+      console.log('Update result:', updated);
 
     // Log activity
     await logActivity({

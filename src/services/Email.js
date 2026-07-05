@@ -236,7 +236,7 @@ class EmailService {
         });
 
         // Add watermark if exists
-        const watermarkText = entity?.metadata?.watermark || invoice.watermark || '';
+        const watermarkText = entity?.metadata?.invoice_watermark || invoice.invoice_watermark || '';
         if (watermarkText) {
           const pageWidth = doc.page.width;
           const pageHeight = doc.page.height;
@@ -344,9 +344,9 @@ class EmailService {
           xPos += colWidths[0];
           doc.text(item.quantity.toString(), xPos + 8, rowY + 5);
           xPos += colWidths[1];
-          doc.text(`GHS ${item.price.toFixed(2)}`, xPos + 8, rowY + 5);
+          doc.text(`${invoice.currency} ${item.price.toFixed(2)}`, xPos + 8, rowY + 5);
           xPos += colWidths[2];
-          doc.text(`GHS ${(item.price * item.quantity).toFixed(2)}`, xPos + 8, rowY + 5);
+          doc.text(`${invoice.currency} ${(item.price * item.quantity).toFixed(2)}`, xPos + 8, rowY + 5);
           rowY += rowHeight;
         });
 
@@ -356,34 +356,34 @@ class EmailService {
         doc.fontSize(10);
         doc.fillColor('#6b7280');
         doc.text('Subtotal:', totalsX, totalsY);
-        doc.text(`GHS ${invoice.subtotal.toFixed(2)}`, totalsX + 120, totalsY, { align: 'right' });
+        doc.text(`${invoice.currency} ${invoice.subtotal.toFixed(2)}`, totalsX + 120, totalsY, { align: 'right' });
         
         let currentY = totalsY + 20;
         if (invoice.discount_total > 0) {
           doc.text('Discount:', totalsX, currentY);
-          doc.text(`-GHS ${invoice.discount_total.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
+          doc.text(`-${invoice.currency} ${invoice.discount_total.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
           currentY += 20;
         }
         
-        doc.text(`VAT (${invoice.vat  || 12.5}%):`, totalsX, currentY);
-        doc.text(`GHS ${invoice.vat.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
+        doc.text(`VAT (${invoice.vat}%):`, totalsX, currentY);
+        doc.text(`${invoice.currency} ${invoice.vat.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
         currentY += 20;
 
         if (invoice.nhil > 0) {
-          doc.text('NHIL (2.5%):', totalsX, currentY);
-          doc.text(`GHS ${invoice.nhil.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
+          doc.text(`NHIL (${invoice.nhil}%):`, totalsX, currentY);
+          doc.text(`${invoice.currency} ${invoice.nhil.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
           currentY += 20;
         }
 
         if (invoice.getfund > 0) {
-          doc.text('GETFund (2.5%):', totalsX, currentY);
-          doc.text(`GHS ${invoice.getfund.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
+          doc.text(`GETFund (${invoice.getfund}%):`, totalsX, currentY);
+          doc.text(`${invoice.currency} ${invoice.getfund.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
           currentY += 20;
         }
 
         if (invoice.covid_levy > 0) {
-          doc.text('COVID Levy (1%):', totalsX, currentY);
-          doc.text(`GHS ${invoice.covid_levy.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
+          doc.text(`COVID Levy (${invoice.covid_levy}%):`, totalsX, currentY);
+          doc.text(`${invoice.currency} ${invoice.covid_levy.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
           currentY += 20;
         }
 
@@ -391,21 +391,21 @@ class EmailService {
         currentY += 10;
         doc.font('Helvetica-Bold').fontSize(12).fillColor('#111827');
         doc.text('Total:', totalsX, currentY);
-        doc.text(`GHS ${invoice.total.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
+        doc.text(`${invoice.currency} ${invoice.total.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
 
         // Amount Paid & Remaining
         if (invoice.amount_paid > 0) {
           currentY += 25;
           doc.font('Helvetica').fontSize(10).fillColor('#6b7280');
           doc.text('Amount Paid:', totalsX, currentY);
-          doc.text(`GHS ${invoice.amount_paid.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
+          doc.text(`${invoice.currency} ${invoice.amount_paid.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
         }
 
         if (invoice.remaining_balance > 0) {
           currentY += 20;
           doc.font('Helvetica-Bold').fontSize(11).fillColor('#d97706');
           doc.text('Remaining Balance:', totalsX, currentY);
-          doc.text(`GHS ${invoice.remaining_balance.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
+          doc.text(`${invoice.currency} ${invoice.remaining_balance.toFixed(2)}`, totalsX + 120, currentY, { align: 'right' });
         }
 
         // Notes & Terms
@@ -426,7 +426,7 @@ class EmailService {
         }
 
         // Footer
-        const footerText = entity?.metadata?.footer_text || 'Thank you for your business!';
+        const footerText = entity?.metadata?.invoice_footer_text || 'Thank you for your business!';
         doc.fontSize(8).fillColor('#9ca3af').text(footerText, 50, doc.page.height - 50, {
           align: 'center',
         });
@@ -501,7 +501,7 @@ class EmailService {
                   <tr>
                     <td style="padding:4px 0; font-size:13px; color:#6b7280;">Amount</td>
                     <td style="padding:4px 0; font-size:13px; font-weight:600; color:#111827; text-align:right;">
-                      ${invoice.currency || 'GHS'} ${invoice.total.toFixed(2)}
+                      ${invoice.currency} ${invoice.total.toFixed(2)}
                     </td>
                   </tr>
                   ${invoice.due_date ? `
@@ -522,7 +522,7 @@ class EmailService {
                   <tr>
                     <td style="padding:4px 0; font-size:13px; color:#6b7280;">Remaining Balance</td>
                     <td style="padding:4px 0; font-size:13px; font-weight:600; color:#d97706; text-align:right;">
-                      ${invoice.currency || 'GHS'} ${invoice.remaining_balance.toFixed(2)}
+                      ${invoice.currency} ${invoice.remaining_balance.toFixed(2)}
                     </td>
                   </tr>
                   ` : ''}

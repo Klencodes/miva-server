@@ -33,9 +33,8 @@ const EntitySchema = new mongoose.Schema(
       default: true,
     },
     metadata: {
-      type: Map,
-      of: mongoose.Schema.Types.Mixed,
-      default: {},
+      type: mongoose.Schema.Types.Mixed,
+      default: {}
     },
     created_by: { type: String },
     updated_by: { type: String },

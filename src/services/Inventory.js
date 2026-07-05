@@ -100,14 +100,13 @@ class InventoryService {
           .lean(),
         Inventory.countDocuments(query),
       ]);
-
       // Format currency values
       const formattedItems = items.map(item => ({
         ...item,
         cost: this.formatCurrency(item.cost || 0),
         price: this.formatCurrency(item.price || 0),
       }));
-
+      
       return {
         items: formattedItems,
         count: total,

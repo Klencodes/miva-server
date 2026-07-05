@@ -528,6 +528,7 @@ class DashboardService {
       return [{
         id: org.id,
         name: org.name,
+        currency: org.currency,
         branch_count: await Branch.countDocuments({ entity_id: org.id }),
         is_active: org.is_active,
       }];

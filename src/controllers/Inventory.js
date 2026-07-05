@@ -61,9 +61,13 @@ class InventoryController {
         baseUrl,
         req.query,
       );
-
+  const itemsWithStockStatus = result.items.map(item => ({
+      ...item,
+      stock_status: item.quantity <= 0 ? 'out_of_stock' : 
+                    item.quantity <= item.reorder_threshold ? 'low_stock' : 'in_stock'
+    }));
       const response = new ApiResponse(
-        result.items,
+        itemsWithStockStatus,
         "Inventory items retrieved successfully",
         pagination,
       );
