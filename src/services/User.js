@@ -44,8 +44,21 @@ class UserService {
       User.countDocuments(query),
     ]);
 
+    // Get full entity details for each user
+    const usersWithFullEntities = await Promise.all(
+      users.map(async (user) => {
+        const userObj = user.toObject();
+        // Get full entity details with branches
+        const fullEntities = await this.getFullEntityDetails(userObj.entities || []);
+        return {
+          ...userObj,
+          entities: fullEntities,
+        };
+      })
+    );
+
     return {
-      users: users.map((u) => this.sanitizeUser(u)),
+      users: usersWithFullEntities.map((u) => this.sanitizeUser(u)),
       count: total,
       page,
       limit,
@@ -63,7 +76,15 @@ class UserService {
     if (!user) {
       throw new Error("USER_NOT_FOUND");
     }
-    return this.sanitizeUser(user);
+    
+    const userObj = user.toObject();
+    // Get full entity details with branches
+    const fullEntities = await this.getFullEntityDetails(userObj.entities || []);
+    
+    return this.sanitizeUser({
+      ...userObj,
+      entities: fullEntities,
+    });
   }
 
   /**
@@ -80,6 +101,187 @@ class UserService {
   }
 
   /**
+   * Get full entity details with branches for a user's entity associations
+   */
+  async getFullEntityDetails(userEntities) {
+    if (!userEntities || userEntities.length === 0) {
+      return [];
+    }
+
+    // Get unique entity IDs from user's entities
+    const entityIds = [...new Set(userEntities.map(e => e.entity_id).filter(Boolean))];
+    
+    if (entityIds.length === 0) {
+      return userEntities;
+    }
+
+    // Fetch all entities with their branches
+    const entities = await Entity.find({ 
+      id: { $in: entityIds },
+      is_active: true 
+    }).lean();
+
+    // Fetch all branches for these entities
+    const branches = await Branch.find({
+      entity_id: { $in: entityIds },
+      is_active: true
+    }).lean();
+
+    // Group branches by entity
+    const branchesByEntity = branches.reduce((acc, branch) => {
+      if (!acc[branch.entity_id]) {
+        acc[branch.entity_id] = [];
+      }
+      acc[branch.entity_id].push(branch);
+      return acc;
+    }, {});
+
+    // Create a map of entity ID to full entity object
+    const entityMap = entities.reduce((acc, entity) => {
+      acc[entity.id] = {
+        ...entity,
+        branches: branchesByEntity[entity.id] || []
+      };
+      return acc;
+    }, {});
+
+    // Map user's entity associations to include full entity details
+    return userEntities.map(userEntity => {
+      const entity = entityMap[userEntity.entity_id];
+      if (entity) {
+        // Find the specific branch if it exists
+        let branch = null;
+        if (userEntity.branch_id) {
+          branch = entity.branches.find(b => b.id === userEntity.branch_id);
+        }
+        
+        return {
+          ...userEntity,
+          entity_id: entity.id,
+          entity_name: entity.name,
+          branch_id: userEntity.branch_id,
+          branch_name: branch ? branch.name : userEntity.branch_name,
+          is_headquarters: branch ? branch.is_headquarters : false,
+          // Include the full entity and branch objects for the frontend
+          entity: entity,
+          branch: branch || undefined,
+          // Keep the original fields
+          name: entity.name,
+        };
+      }
+      return userEntity;
+    });
+  }
+
+  /**
+   * Build entity associations from entity_ids and branch_ids
+   * Supports both array and single values
+   */
+  async buildEntityAssociations(entityIds, branchIds, role) {
+    const entities = [];
+    const processedBranches = new Set();
+    
+    // Normalize to arrays
+    const entityIdArray = Array.isArray(entityIds) ? entityIds : (entityIds ? [entityIds] : []);
+    const branchIdArray = Array.isArray(branchIds) ? branchIds : (branchIds ? [branchIds] : []);
+    
+    // If no entities or branches provided, return empty array
+    if (entityIdArray.length === 0 && branchIdArray.length === 0) {
+      return entities;
+    }
+    
+    // Process entities first (gets all branches under each entity)
+    if (entityIdArray.length > 0) {
+      const entityDocs = await Entity.find({ 
+        id: { $in: entityIdArray },
+        is_active: true 
+      }).lean();
+      
+      for (const entity of entityDocs) {
+        // Get all branches for this entity
+        const branches = await Branch.find({ 
+          entity_id: entity.id,
+          is_active: true 
+        }).lean();
+        
+        if (branches.length === 0) {
+          // Entity has no branches, still add entity-level access
+          entities.push({
+            entity_id: entity.id,
+            branch_id: null,
+            entity_name: entity.name,
+            branch_name: null,
+            is_headquarters: false,
+            role: role,
+            permissions: defaultPermissionsForRole(role),
+            joined_at: new Date(),
+            is_primary: entities.length === 0,
+            is_active: true,
+          });
+        } else {
+          // Add all branches under this entity
+          for (const branch of branches) {
+            const key = `${entity.id}|${branch.id}`;
+            if (!processedBranches.has(key)) {
+              processedBranches.add(key);
+              entities.push({
+                entity_id: entity.id,
+                branch_id: branch.id,
+                entity_name: entity.name,
+                branch_name: branch.name,
+                is_headquarters: branch.is_headquarters || false,
+                role: role,
+                permissions: defaultPermissionsForRole(role),
+                joined_at: new Date(),
+                is_primary: entities.length === 0,
+                is_active: true,
+              });
+            }
+          }
+        }
+      }
+    }
+    
+    // Process specific branches
+    if (branchIdArray.length > 0) {
+      const branchDocs = await Branch.find({ 
+        id: { $in: branchIdArray },
+        is_active: true 
+      }).lean();
+      
+      for (const branch of branchDocs) {
+        const key = `${branch.entity_id}|${branch.id}`;
+        if (!processedBranches.has(key)) {
+          // Get entity details
+          const entity = await Entity.findOne({ id: branch.entity_id }).lean();
+          if (entity) {
+            processedBranches.add(key);
+            entities.push({
+              entity_id: entity.id,
+              branch_id: branch.id,
+              entity_name: entity.name,
+              branch_name: branch.name,
+              is_headquarters: branch.is_headquarters || false,
+              role: role,
+              permissions: defaultPermissionsForRole(role),
+              joined_at: new Date(),
+              is_primary: entities.length === 0,
+              is_active: true,
+            });
+          }
+        }
+      }
+    }
+    
+    // Set primary entity
+    if (entities.length > 0) {
+      entities[0].is_primary = true;
+    }
+    
+    return entities;
+  }
+
+  /**
    * Create a new user with entity and/or branch assignments
    */
   async createUser(userData, req) {
@@ -91,8 +293,8 @@ class UserService {
       role,
       phone,
       address,
-      entity_id,
-      branch_id,
+      entity_ids,
+      branch_ids,
       permissions = {},
       is_active = true,
       verified = false,
@@ -121,10 +323,14 @@ class UserService {
 
     // Build entity associations
     const entities = await this.buildEntityAssociations(
-      entity_id,
-      branch_id,
+      entity_ids,
+      branch_ids,
       userRole
     );
+
+    if (entities.length === 0) {
+      throw new Error("NO_VALID_ENTITIES_OR_BRANCHES_ASSIGNED");
+    }
 
     // Create user
     const user = new User({
@@ -148,6 +354,9 @@ class UserService {
 
     await user.save();
 
+    // Get full entity details for the response
+    const fullEntities = await this.getFullEntityDetails(entities);
+
     // Log user creation
     await logActivity({
       user_id: req.user?.id || null,
@@ -160,8 +369,8 @@ class UserService {
         user_name: user.name,
         email: user.email,
         role: user.role,
-        entity_ids: entity_id,
-        branch_ids: branch_id,
+        entity_ids: entity_ids,
+        branch_ids: branch_ids,
         entity_count: entities.length,
         created_by: req.user?.email || "system",
       },
@@ -169,7 +378,11 @@ class UserService {
       status: "success",
     });
 
-    return this.sanitizeUser(user);
+    const userObj = user.toObject();
+    return this.sanitizeUser({
+      ...userObj,
+      entities: fullEntities,
+    });
   }
 
   /**
@@ -184,10 +397,11 @@ class UserService {
       address,
       role,
       permissions,
-      entity_id,
-      branch_id,
+      entity_ids,
+      branch_ids,
       is_active,
       verified,
+      password,
     } = updateData;
 
     // Find user
@@ -227,11 +441,19 @@ class UserService {
       user.permissions = { ...user.permissions, ...permissions };
     }
 
-    // Update entities if entity_id or branch_id provided
-    if (entity_id !== undefined || branch_id !== undefined) {
+    // Update password if provided
+    if (password) {
+      if (password.length < 8) {
+        throw new Error("PASSWORD_TOO_SHORT");
+      }
+      user.password = password;
+    }
+
+    // Update entities if entity_ids or branch_ids provided
+    if (entity_ids !== undefined || branch_ids !== undefined) {
       const newEntities = await this.buildEntityAssociations(
-        entity_id,
-        branch_id,
+        entity_ids || [],
+        branch_ids || [],
         user.role
       );
 
@@ -254,6 +476,9 @@ class UserService {
     user.updated_by = req.user?.id || null;
     await user.save();
 
+    // Get full entity details for the response
+    const fullEntities = await this.getFullEntityDetails(user.entities);
+
     // Log user update
     await logActivity({
       user_id: req.user?.id || null,
@@ -265,6 +490,8 @@ class UserService {
         user_id: user.id,
         user_name: user.name,
         updated_fields: Object.keys(updateData),
+        entity_ids: entity_ids,
+        branch_ids: branch_ids,
         entity_count: user.entities.length,
         updated_by: req.user?.email || "system",
       },
@@ -272,127 +499,11 @@ class UserService {
       status: "success",
     });
 
-    return this.sanitizeUser(user);
-  }
-
-  /**
-   * Build entity associations from entity_id and/or branch_id
-   */
-  async buildEntityAssociations(entityIds, branchIds, role = UserRoles.VIEWER) {
-    const entities = [];
-    const processedOrgIds = new Set();
-    const processedBranchIds = new Set();
-
-    const orgIds = Array.isArray(entityIds) 
-      ? entityIds 
-      : entityIds 
-        ? [entityIds] 
-        : [];
-    
-    const brIds = Array.isArray(branchIds) 
-      ? branchIds 
-      : branchIds 
-        ? [branchIds] 
-        : [];
-
-    // Assign by Entity
-    if (orgIds.length > 0) {
-      for (const orgId of orgIds) {
-        if (processedOrgIds.has(orgId)) continue;
-        processedOrgIds.add(orgId);
-
-        const entity = await Entity.findOne({ id: orgId });
-        if (!entity) {
-          console.warn(`Entity not found: ${orgId}`);
-          continue;
-        }
-
-        const branches = await Branch.find({ 
-          entity_id: entity.id,
-          is_active: true 
-        });
-
-        if (branches.length === 0) {
-          entities.push({
-            entity_id: entity.id,
-            name: entity.name,
-            branch_id: null,
-            branch_name: "No branches available",
-            role: role,
-            permissions: defaultPermissionsForRole(role),
-            joined_at: new Date(),
-            is_primary: entities.length === 0,
-            is_active: true,
-          });
-        } else {
-          for (const branch of branches) {
-            const branchId = branch.id;
-            if (processedBranchIds.has(branchId)) continue;
-            processedBranchIds.add(branchId);
-
-            const exists = entities.some(e => e.branch_id === branchId);
-            if (!exists) {
-              entities.push({
-                entity_id: entity.id,
-                name: entity.name,
-                branch_id: branch.id,
-                branch_name: branch.name,
-                role: role,
-                permissions: defaultPermissionsForRole(role),
-                joined_at: new Date(),
-                is_primary: entities.length === 0,
-                is_active: true,
-              });
-            }
-          }
-        }
-      }
-    }
-
-    // Assign by Branch
-    if (brIds.length > 0) {
-      for (const brId of brIds) {
-        if (processedBranchIds.has(brId)) continue;
-        processedBranchIds.add(brId);
-
-        const branch = await Branch.findOne({ id: brId, is_active: true });
-        if (!branch) {
-          console.warn(`Branch not found or inactive: ${brId}`);
-          continue;
-        }
-
-        const entity = await Entity.findOne({ id: branch.entity_id });
-        if (!entity) {
-          console.warn(`Entity not found for branch: ${brId}`);
-          continue;
-        }
-
-        const exists = entities.some(e => e.branch_id === branch.id);
-        if (!exists) {
-          entities.push({
-            entity_id: entity.id,
-            name: entity.name,
-            branch_id: branch.id,
-            branch_name: branch.name,
-            role: role,
-            permissions: defaultPermissionsForRole(role),
-            joined_at: new Date(),
-            is_primary: entities.length === 0,
-            is_active: true,
-          });
-        }
-      }
-    }
-
-    if (entities.length === 0) {
-      throw new Error("NO_VALID_ENTITIES_FOUND");
-    }
-
-    if (entities.length > 0) {
-      entities[0].is_primary = true;
-    }
-
-    return entities;
+    const userObj = user.toObject();
+    return this.sanitizeUser({
+      ...userObj,
+      entities: fullEntities,
+    });
   }
 
   /**
@@ -454,6 +565,9 @@ class UserService {
     user.updated_by = req.user?.id || null;
     await user.save();
 
+    // Get full entity details for the response
+    const fullEntities = await this.getFullEntityDetails(user.entities);
+
     await logActivity({
       user_id: req.user?.id || null,
       user_name: req.user?.name || "system",
@@ -474,8 +588,12 @@ class UserService {
       status: "success",
     });
 
+    const userObj = user.toObject();
     return {
-      ...this.sanitizeUser(user),
+      ...this.sanitizeUser({
+        ...userObj,
+        entities: fullEntities,
+      }),
       assigned_branches: addedBranches,
       branch_count: addedCount,
     };
@@ -540,6 +658,9 @@ class UserService {
     user.updated_by = req.user?.id || null;
     await user.save();
 
+    // Get full entity details for the response
+    const fullEntities = await this.getFullEntityDetails(user.entities);
+
     await logActivity({
       user_id: req.user?.id || null,
       user_name: req.user?.name || "system",
@@ -559,8 +680,12 @@ class UserService {
       status: "success",
     });
 
+    const userObj = user.toObject();
     return {
-      ...this.sanitizeUser(user),
+      ...this.sanitizeUser({
+        ...userObj,
+        entities: fullEntities,
+      }),
       assigned_branches: addedBranches,
       branch_count: addedCount,
     };
@@ -601,6 +726,9 @@ class UserService {
     user.updated_by = req.user?.id || null;
     await user.save();
 
+    // Get full entity details for the response
+    const fullEntities = await this.getFullEntityDetails(user.entities);
+
     await logActivity({
       user_id: req.user?.id || null,
       user_name: req.user?.name || "system",
@@ -618,7 +746,11 @@ class UserService {
       status: "success",
     });
 
-    return this.sanitizeUser(user);
+    const userObj = user.toObject();
+    return this.sanitizeUser({
+      ...userObj,
+      entities: fullEntities,
+    });
   }
 
   /**
@@ -638,6 +770,9 @@ class UserService {
     user.updated_by = req.user?.id || null;
     await user.save();
 
+    // Get full entity details for the response
+    const fullEntities = await this.getFullEntityDetails(user.entities);
+
     await logActivity({
       user_id: req.user?.id || null,
       user_name: req.user?.name || "system",
@@ -654,7 +789,11 @@ class UserService {
       status: "success",
     });
 
-    return this.sanitizeUser(user);
+    const userObj = user.toObject();
+    return this.sanitizeUser({
+      ...userObj,
+      entities: fullEntities,
+    });
   }
 
   /**
@@ -674,6 +813,9 @@ class UserService {
     user.updated_by = req.user?.id || null;
     await user.save();
 
+    // Get full entity details for the response
+    const fullEntities = await this.getFullEntityDetails(user.entities);
+
     await logActivity({
       user_id: req.user?.id || null,
       user_name: req.user?.name || "system",
@@ -689,9 +831,13 @@ class UserService {
       status: "success",
     });
 
+    const userObj = user.toObject();
     return {
       message: "User deactivated successfully",
-      user: this.sanitizeUser(user),
+      user: this.sanitizeUser({
+        ...userObj,
+        entities: fullEntities,
+      }),
     };
   }
 
@@ -768,7 +914,7 @@ class UserService {
   }
 
   /**
-   * Get user's entitys with their branches
+   * Get user's entities with their branches
    * Returns full entity objects with nested branches
    */
   async getUserEntities(id) {
@@ -780,12 +926,12 @@ class UserService {
     // Get all entity IDs from user's entities
     const orgIds = [...new Set(user.entities.map(e => e.entity_id))];
     
-    // Get all entitys
-    const entitys = await Entity.find({ 
+    // Get all entities
+    const entities = await Entity.find({ 
       id: { $in: orgIds } 
     }).lean();
 
-    // Get all branches for these entitys
+    // Get all branches for these entities
     const branches = await Branch.find({
       entity_id: { $in: orgIds }
     }).lean();
@@ -812,8 +958,8 @@ class UserService {
       return acc;
     }, {});
 
-    // Build the response with entitys and their branches
-    const result = entitys.map(org => {
+    // Build the response with entities and their branches
+    const result = entities.map(org => {
       const orgBranches = branchesByOrg[org.id] || [];
       const userOrgData = userEntityMap[org.id] || {};
 
@@ -862,7 +1008,7 @@ class UserService {
       };
     });
 
-    // Sort entitys by name
+    // Sort entities by name
     result.sort((a, b) => a.name.localeCompare(b.name));
 
     // Sort branches within each entity (headquarters first)
@@ -894,6 +1040,9 @@ class UserService {
       is_active: userObj.is_active,
       verified: userObj.verified,
       permissions: userObj.permissions || {},
+      entities: userObj.entities || [],
+      primary_entity_id: userObj.primary_entity_id || null,
+      primary_branch_id: userObj.primary_branch_id || null,
       created_at: userObj.created_at,
       updated_at: userObj.updated_at,
     };

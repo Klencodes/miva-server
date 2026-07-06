@@ -11,7 +11,7 @@ const session = require('express-session');
 const ALLOWED_ORIGINS = [
   process.env.FRONTEND_URL_DEV,
   process.env.FRONTEND_URL_LIVE
-].filter(Boolean); // drop undefined if FRONTEND_URL isn't set
+].filter(Boolean); 
 
 function applyCoreMiddleware(app) {
   // ── CORS ────────────────────────────────────────────────────────────────────

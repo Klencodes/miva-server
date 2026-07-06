@@ -1,4 +1,3 @@
-// models/Invoice.js
 const mongoose = require("mongoose");
 const { randomUUID } = require('crypto');
 
@@ -193,6 +192,12 @@ InvoiceSchema.index({ 'customer.phone': 1 });
 // ==================== PRE-SAVE HOOK ====================
 
 InvoiceSchema.pre('save', function(next) {
+  // Skip recalculation if we're only updating payments
+  // This prevents the number validation issue
+  if (this._skipRecalculation) {
+    return next();
+  }
+
   // Calculate subtotal
   this.subtotal = this.items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
   
@@ -205,7 +210,7 @@ InvoiceSchema.pre('save', function(next) {
   
   // Calculate taxes (based on subtotal after discount)
   const taxableAmount = this.subtotal - this.discount_total;
-  this.vat = (taxableAmount * (this.vat  || 0)) / 100;
+  this.vat = (taxableAmount * (this.vat_rate || 0)) / 100;
   this.nhil = (taxableAmount * (this.nhil_rate || 0)) / 100;
   this.getfund = (taxableAmount * (this.getfund_rate || 0)) / 100;
   this.covid_levy = (taxableAmount * (this.covid_levy_rate || 0)) / 100;
@@ -276,6 +281,16 @@ InvoiceSchema.methods.toSafeObject = function() {
 };
 
 InvoiceSchema.methods.addPayment = function(paymentData) {
+  this.payments.push(paymentData);
+  this.amount_paid = (this.amount_paid || 0) + paymentData.amount;
+  this.updatePaymentStatus();
+  this.updateInvoiceStatus();
+  return this;
+};
+
+InvoiceSchema.methods.addPaymentWithSkip = function(paymentData) {
+  // Set flag to skip recalculation in pre-save hook
+  this._skipRecalculation = true;
   this.payments.push(paymentData);
   this.amount_paid = (this.amount_paid || 0) + paymentData.amount;
   this.updatePaymentStatus();

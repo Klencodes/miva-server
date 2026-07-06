@@ -9,7 +9,7 @@ const isDev = process.env.NODE_ENV === 'development';
 // 404 — no route matched
 function notFoundHandler(req, res) {
   res.status(404).json({
-    error:  'Route not found',
+    message:  'Route not found',
     path:   req.path,
     method: req.method,
   });
@@ -25,14 +25,14 @@ function globalErrorHandler(err, req, res, _next) {
   });
 
   if (err.name === 'ValidationError') {
-    return res.status(400).json({ error: 'Validation error', details: err.message });
+    return res.status(400).json({ code: 'ValidationError', message: err.message });
   }
   if (err.name === 'CastError') {
-    return res.status(400).json({ error: 'Invalid ID format' });
+    return res.status(400).json({code: "CastError", message: 'Invalid ID format' });
   }
   if (err.code === 11000) {
     return res.status(409).json({
-      error: 'Duplicate key error',
+      code: 'Duplicate key error',
       field: Object.keys(err.keyPattern || {})[0],
     });
   }

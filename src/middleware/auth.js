@@ -31,8 +31,9 @@ const authenticate = async (req, res, next) => {
           status: 'failure',
         });
         return res.status(401).json({
-          error: 'Session expired. Please log in again.',
+          message: 'Session expired. Please log in again.',
           code: 'SESSION_EXPIRED',
+          success: false
         });
       }
     }
@@ -50,13 +51,13 @@ const authenticate = async (req, res, next) => {
     next();
   } catch (error) {
     if (error.name === 'TokenExpiredError') {
-      return res.status(401).json({ error: 'Token has expired', code: 'TOKEN_EXPIRED' });
+      return res.status(401).json({ message: 'Token has expired', code: 'TOKEN_EXPIRED' });
     }
     if (error.name === 'JsonWebTokenError') {
-      return res.status(401).json({ error: 'Invalid token', code: 'INVALID_TOKEN' });
+      return res.status(401).json({ message: 'Invalid token', code: 'INVALID_TOKEN' });
     }
     console.error('Auth middleware error:', error);
-    return res.status(500).json({ error: 'Internal server error', code: 'SERVER_ERROR' });
+    return res.status(500).json({ message: 'Internal server error', code: 'SERVER_ERROR' });
   }
 };
 
@@ -73,7 +74,7 @@ const requireEntity = (req, res, next) => {
 
   if (!entityId) {
     return res.status(400).json({
-      error: 'x-entity header is required.',
+      message: 'x-entity header is required.',
       code: 'MISSING_ENTITY',
     });
   }

@@ -21,9 +21,13 @@ const PermissionsSchema = new mongoose.Schema(
     can_delete_invoice: { type: Boolean, default: false },
     can_build_assembly: { type: Boolean, default: false },
     can_manage_users: { type: Boolean, default: false },
+    can_manage_suppliers: { type: Boolean, default: false },
+    can_manage_customers: { type: Boolean, default: false },
     can_view_reports: { type: Boolean, default: false },
     can_manage_settings: { type: Boolean, default: false },
     can_view_activity_logs: { type: Boolean, default: false },
+    can_adjust_stock: { type: Boolean, default: false },
+    can_adjust_price: { type: Boolean, default: false },
   },
   { _id: false }
 );
@@ -38,9 +42,13 @@ const defaultPermissionsForRole = (role) => {
     can_delete_invoice: false,
     can_build_assembly: false,
     can_manage_users: false,
+    can_manage_suppliers: false,
+    can_manage_customers: false,
     can_view_reports: false,
     can_manage_settings: false,
     can_view_activity_logs: false,
+    can_adjust_stock: false,
+    can_adjust_price: false,
   };
 
   switch (role) {
@@ -56,6 +64,10 @@ const defaultPermissionsForRole = (role) => {
         can_view_reports: true,
         can_view_activity_logs: true,
         can_manage_users: true,
+        can_manage_suppliers: true,
+        can_manage_customers: true,
+        can_adjust_stock: true,
+        can_adjust_price: true,
       };
     case UserRoles.SALES:
       return {

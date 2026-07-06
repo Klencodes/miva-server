@@ -13,77 +13,82 @@ class InvoiceService {
     return Math.round(value * 100) / 100;
   }
 
-  /**
-   * Get all invoices with pagination and filtering
-   */
-  async getInvoices(entityId, filters = {}, page = 1, limit = 10) {
-    try {
-      if (!entityId) {
-        throw new Error('ENTITY_ID_REQUIRED');
-      }
 
-      const skip = (page - 1) * limit;
-      const query = { entity_id: entityId };
+/**
+ * Get all invoices with pagination and filtering
+ */
+async getInvoices(entityId, filters = {}, page = 1, limit = 10) {
+  try {
+    if (!entityId) {
+      throw new Error('ENTITY_ID_REQUIRED');
+    }
 
-      // Branch filter - optional
-      if (filters.branch_id) {
-        query.branch_id = filters.branch_id;
-      }
+    const skip = (page - 1) * limit;
+    const query = { entity_id: entityId };
 
-      // Search filter
-      if (filters.search) {
-        query.$or = [
-          { number: { $regex: filters.search, $options: 'i' } },
-          { 'customer.name': { $regex: filters.search, $options: 'i' } },
-          { 'customer.email': { $regex: filters.search, $options: 'i' } },
-          { 'customer.phone': { $regex: filters.search, $options: 'i' } },
-        ];
-      }
+    // Branch filter - optional
+    if (filters.branch_id) {
+      query.branch_id = filters.branch_id;
+    }
 
-      // Status filter
-      if (filters.status) {
-        query.status = filters.status;
-      }
+    // Search filter
+    if (filters.search) {
+      query.$or = [
+        { number: { $regex: filters.search, $options: 'i' } },
+        { 'customer.name': { $regex: filters.search, $options: 'i' } },
+        { 'customer.email': { $regex: filters.search, $options: 'i' } },
+        { 'customer.phone': { $regex: filters.search, $options: 'i' } },
+      ];
+    }
 
-      // Payment status filter
-      if (filters.payment_status) {
-        query.payment_status = filters.payment_status;
-      }
+    // Status filter
+    if (filters.status) {
+      query.status = filters.status;
+    }
 
-      // Date range
-      if (filters.date_from) {
-        query.date = { ...query.date, $gte: new Date(filters.date_from) };
-      }
-      if (filters.date_to) {
-        query.date = { ...query.date, $lte: new Date(filters.date_to) };
-      }
+    // Payment status filter
+    if (filters.payment_status) {
+      query.payment_status = filters.payment_status;
+    }
 
-      // Customer filter
-      if (filters.customer) {
-        query['customer.name'] = { $regex: filters.customer, $options: 'i' };
-      }
+    // Date range
+    if (filters.date_from) {
+      query.date = { ...query.date, $gte: new Date(filters.date_from) };
+    }
+    if (filters.date_to) {
+      query.date = { ...query.date, $lte: new Date(filters.date_to) };
+    }
 
-      // Total range
-      if (filters.min_total) {
-        query.total = { ...query.total, $gte: parseFloat(filters.min_total) };
-      }
-      if (filters.max_total) {
-        query.total = { ...query.total, $lte: parseFloat(filters.max_total) };
-      }
+    // Customer filter
+    if (filters.customer) {
+      query['customer.name'] = { $regex: filters.customer, $options: 'i' };
+    }
 
-      const [invoices, total] = await Promise.all([
-        Invoice.find(query)
-          .sort({ date: -1 })
-          .skip(skip)
-          .limit(limit)
-          .lean(),
-        Invoice.countDocuments(query),
-      ]);
+    // Total range
+    if (filters.min_total) {
+      query.total = { ...query.total, $gte: parseFloat(filters.min_total) };
+    }
+    if (filters.max_total) {
+      query.total = { ...query.total, $lte: parseFloat(filters.max_total) };
+    }
 
-      // Format currency values
-      const formattedInvoices = invoices.map(invoice => ({
+    const [invoices, total] = await Promise.all([
+      Invoice.find(query)
+        .sort({ date: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Invoice.countDocuments(query),
+    ]);
+    
+    // Format currency values and fetch branch data for each invoice
+    const formattedInvoices = await Promise.all(invoices.map(async (invoice) => {
+      const branchData = await Branch.findOne({ id: invoice.branch_id });
+      
+      return {
         ...invoice,
         total: this.formatCurrency(invoice.total || 0),
+        branch: branchData,
         subtotal: this.formatCurrency(invoice.subtotal || 0),
         discount_total: this.formatCurrency(invoice.discount_total || 0),
         vat: this.formatCurrency(invoice.vat || 0),
@@ -97,20 +102,21 @@ class InvoiceService {
           price: this.formatCurrency(item.price || 0),
           cost: this.formatCurrency(item.cost || 0),
         })) || [],
-      }));
-
-      return {
-        invoices: formattedInvoices,
-        count: total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
       };
-    } catch (error) {
-      console.error('Error getting invoices:', error);
-      throw error;
-    }
+    }));
+
+    return {
+      invoices: formattedInvoices,
+      count: total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  } catch (error) {
+    console.error('Error getting invoices:', error);
+    throw error;
   }
+}
 
   /**
    * Get invoice by ID
@@ -125,7 +131,7 @@ class InvoiceService {
       if (!invoice) {
         throw new Error('INVOICE_NOT_FOUND');
       }
-
+      const branchData = await Branch.findOne({ id: invoice.branch_id });
       const formatted = invoice.toObject ? invoice.toObject() : invoice;
       formatted.total = this.formatCurrency(formatted.total || 0);
       formatted.subtotal = this.formatCurrency(formatted.subtotal || 0);
@@ -136,7 +142,7 @@ class InvoiceService {
       formatted.covid_levy = this.formatCurrency(formatted.covid_levy || 0);
       formatted.amount_paid = this.formatCurrency(formatted.amount_paid || 0);
       formatted.remaining_balance = this.formatCurrency((formatted.total || 0) - (formatted.amount_paid || 0));
-      
+      formatted.branch = branchData;
       if (formatted.items) {
         formatted.items = formatted.items.map(item => ({
           ...item,
@@ -344,95 +350,98 @@ class InvoiceService {
     }
   }
 
+
   /**
-   * Add payment to invoice
-   */
-  async addPayment(entityId, id, paymentData, user) {
-    try {
-      if (!entityId) {
-        throw new Error('ENTITY_ID_REQUIRED');
-      }
-
-      const invoice = await Invoice.findOne({ entity_id: entityId, id });
-      if (!invoice) {
-        throw new Error('INVOICE_NOT_FOUND');
-      }
-
-      if (invoice.status === 'cancelled') {
-        throw new Error('INVOICE_CANCELLED');
-      }
-
-      if (invoice.payment_status === 'paid') {
-        throw new Error('INVOICE_ALREADY_PAID');
-      }
-
-      const { amount, method, reference, bank_branch, date, notes } = paymentData;
-
-      if (!amount || amount <= 0) {
-        throw new Error('INVALID_PAYMENT_AMOUNT');
-      }
-
-      const formattedAmount = this.formatCurrency(amount);
-      const remaining = invoice.total - invoice.amount_paid;
-      if (formattedAmount > remaining) {
-        throw new Error('PAYMENT_EXCEEDS_BALANCE');
-      }
-
-      // Create payment record
-      const payment = new Payment({
-        entity_id: entityId,
-        invoice_id: invoice.id,
-        amount: formattedAmount,
-        method,
-        reference,
-        bank_branch,
-        date: date || new Date(),
-        notes,
-        created_by: user?.id || 'system',
-        updated_by: user?.id || 'system',
-      });
-
-      await payment.save();
-
-      // Add payment to invoice
-      invoice.addPayment({
-        payment_id: payment.id,
-        amount: formattedAmount,
-        method,
-        reference,
-        bank_branch,
-        date: date || new Date(),
-        notes,
-      });
-
-      invoice.updated_by = user?.id || 'system';
-      await invoice.save();
-
-      // Log activity
-      await logActivity({
-        user_id: user?.id || null,
-        user_name: user?.name || 'system',
-        user_role: user?.role || 'system',
-        action: ActivityActions.INVOICE_PAYMENT_ADDED || 'invoice_payment_added',
-        description: `Payment added to invoice: ${invoice.number}`,
-        metadata: {
-          invoice_id: invoice.id,
-          invoice_number: invoice.number,
-          amount: formattedAmount,
-          method,
-        },
-        status: 'success',
-      });
-
-      return {
-        invoice: await this.getInvoiceById(entityId, invoice.id),
-        payment: payment,
-      };
-    } catch (error) {
-      console.error('Error adding payment:', error);
-      throw error;
+ * Add payment to invoice
+ */
+async addPayment(entityId, id, paymentData, user) {
+  try {
+    if (!entityId) {
+      throw new Error('ENTITY_ID_REQUIRED');
     }
+
+    const invoice = await Invoice.findOne({ entity_id: entityId, id });
+    if (!invoice) {
+      throw new Error('INVOICE_NOT_FOUND');
+    }
+
+    if (invoice.status === 'cancelled') {
+      throw new Error('INVOICE_CANCELLED');
+    }
+
+    if (invoice.payment_status === 'paid') {
+      throw new Error('INVOICE_ALREADY_PAID');
+    }
+
+    const { amount, method, reference, bank_branch, date, notes } = paymentData;
+
+    if (!amount || amount <= 0) {
+      throw new Error('INVALID_PAYMENT_AMOUNT');
+    }
+
+    const formattedAmount = this.formatCurrency(amount);
+    const remaining = invoice.total - invoice.amount_paid;
+    if (formattedAmount > remaining) {
+      throw new Error('PAYMENT_EXCEEDS_BALANCE');
+    }
+
+    // Create payment record
+    const payment = new Payment({
+      entity_id: entityId,
+      invoice_id: invoice.id,
+      amount: formattedAmount,
+      method,
+      reference,
+      bank_branch,
+      date: date || new Date(),
+      notes,
+      created_by: user?.id || 'system',
+      updated_by: user?.id || 'system',
+    });
+
+    await payment.save();
+
+    // Add payment to invoice using the skip method
+    invoice.addPaymentWithSkip({
+      payment_id: payment.id,
+      amount: formattedAmount,
+      method,
+      reference,
+      bank_branch,
+      date: date || new Date(),
+      notes,
+    });
+
+    invoice.updated_by = user?.id || 'system';
+    
+    // Save invoice - the _skipRecalculation flag will prevent full recalculation
+    await invoice.save();
+
+    // Log activity
+    await logActivity({
+      user_id: user?.id || null,
+      user_name: user?.name || 'system',
+      user_role: user?.role || 'system',
+      action: ActivityActions.INVOICE_PAYMENT_ADDED || 'invoice_payment_added',
+      description: `Payment added to invoice: ${invoice.number}`,
+      metadata: {
+        invoice_id: invoice.id,
+        invoice_number: invoice.number,
+        amount: formattedAmount,
+        method,
+      },
+      status: 'success',
+    });
+
+    return {
+      invoice: await this.getInvoiceById(entityId, invoice.id),
+      payment: payment,
+    };
+  } catch (error) {
+    console.error('Error adding payment:', error);
+    throw error;
   }
+}
 
   /**
    * Mark invoice as paid
