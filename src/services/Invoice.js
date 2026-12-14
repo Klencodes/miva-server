@@ -226,7 +226,7 @@ async getInvoices(entityId, filters = {}, page = 1, limit = 10) {
         discount_type: data.discount_type || 'percentage',
         discount_rate: data.discount_rate || 0,
         vat_enabled: data.vat_enabled || false,
-        vat : data.vat  || 0,
+        vat_rate: data.vat_rate || data.vat || 0,
         nhil_enabled: data.nhil_enabled || false,
         nhil_rate: data.nhil_rate || 0,
         getfund_enabled: data.getfund_enabled || false,
@@ -310,7 +310,8 @@ async getInvoices(entityId, filters = {}, page = 1, limit = 10) {
       if (data.discount_type) invoice.discount_type = data.discount_type;
       if (data.discount_rate !== undefined) invoice.discount_rate = data.discount_rate;
       if (data.vat_enabled !== undefined) invoice.vat_enabled = data.vat_enabled;
-      if (data.vat  !== undefined) invoice.vat  = data.vat ;
+      if (data.vat_rate !== undefined) invoice.vat_rate = data.vat_rate;
+      else if (data.vat !== undefined) invoice.vat_rate = data.vat;
       if (data.nhil_enabled !== undefined) invoice.nhil_enabled = data.nhil_enabled;
       if (data.nhil_rate !== undefined) invoice.nhil_rate = data.nhil_rate;
       if (data.getfund_enabled !== undefined) invoice.getfund_enabled = data.getfund_enabled;

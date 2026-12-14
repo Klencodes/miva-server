@@ -293,17 +293,18 @@ class InventoryService {
         sku: data.sku,
         type: data.type,
         category: data.category,
-        quantity: data.quantity || 0,
-        reorder_threshold: data.reorder_threshold || 10,
-        cost: this.formatCurrency(data.cost || 0),
-        price: this.formatCurrency(data.price || 0),
+        unit: data.unit || 'pieces',
+        quantity: data.quantity ?? 0,
+        reorder_threshold: data.reorder_threshold ?? 10,
+        cost: this.formatCurrency(data.cost ?? 0),
+        price: this.formatCurrency(data.price ?? 0),
         supplier: data.supplier,
         supplier_contact: data.supplier_contact,
         location: data.location,
         bin_location: data.bin_location,
         weight: data.weight,
         dimensions: data.dimensions,
-        image_url: data.image_url,
+        image_url: data.image_url || data.image,
         metadata: data.metadata || {},
         created_by: user?.id || 'system',
         updated_by: user?.id || 'system',
@@ -405,6 +406,7 @@ class InventoryService {
       if (data.sku) item.sku = data.sku;
       if (data.type) item.type = data.type;
       if (data.category) item.category = data.category;
+      if (data.unit) item.unit = data.unit;
       if (data.quantity !== undefined) item.quantity = data.quantity;
       if (data.reorder_threshold !== undefined) item.reorder_threshold = data.reorder_threshold;
       if (data.cost !== undefined) item.cost = this.formatCurrency(data.cost);
@@ -416,6 +418,7 @@ class InventoryService {
       if (data.weight !== undefined) item.weight = data.weight;
       if (data.dimensions !== undefined) item.dimensions = data.dimensions;
       if (data.image_url !== undefined) item.image_url = data.image_url;
+      else if (data.image !== undefined) item.image_url = data.image;
       if (data.metadata) item.metadata = { ...item.metadata, ...data.metadata };
       
       item.updated_by = user?.id || 'system';
@@ -466,24 +469,25 @@ class InventoryService {
 
       const { quantity, type = 'set', reason } = data;
 
-      if (quantity === undefined) {
-        throw new Error('QUANTITY_REQUIRED');
+      const numericQuantity = Number(quantity);
+      if (quantity === undefined || !Number.isFinite(numericQuantity) || numericQuantity < 0) {
+        throw new Error('INVALID_QUANTITY');
       }
 
       let newQuantity = item.quantity;
 
       switch (type) {
         case 'add':
-          newQuantity = item.quantity + quantity;
+          newQuantity = item.quantity + numericQuantity;
           break;
         case 'subtract':
-          if (item.quantity < quantity) {
+          if (item.quantity < numericQuantity) {
             throw new Error('INSUFFICIENT_STOCK');
           }
-          newQuantity = item.quantity - quantity;
+          newQuantity = item.quantity - numericQuantity;
           break;
         case 'set':
-          newQuantity = quantity;
+          newQuantity = numericQuantity;
           break;
         default:
           throw new Error('INVALID_ADJUSTMENT_TYPE');

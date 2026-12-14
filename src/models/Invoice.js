@@ -42,7 +42,7 @@ const InvoiceSchema = new mongoose.Schema(
     items: [{
       id: { type: String, required: true },
       name: { type: String, required: true },
-      part_number: { type: String, required: true },
+      part_number: { type: String, trim: true, default: '' },
       type: { 
         type: String, 
         enum: ['hose', 'fitting', 'ferrule', 'assembly', 'adapter', 'coupling', 'other'],
@@ -86,6 +86,10 @@ const InvoiceSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    vat_rate: {
+      type: Number,
+      default: 0,
+    },
     nhil: {
       type: Number,
       default: 0,
@@ -93,6 +97,10 @@ const InvoiceSchema = new mongoose.Schema(
     nhil_enabled: {
       type: Boolean,
       default: false,
+    },
+    nhil_rate: {
+      type: Number,
+      default: 0,
     },
     getfund: {
       type: Number,
@@ -102,6 +110,10 @@ const InvoiceSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    getfund_rate: {
+      type: Number,
+      default: 0,
+    },
     covid_levy: {
       type: Number,
       default: 0,
@@ -109,6 +121,10 @@ const InvoiceSchema = new mongoose.Schema(
     covid_levy_enabled: {
       type: Boolean,
       default: false,
+    },
+    covid_levy_rate: {
+      type: Number,
+      default: 0,
     },
     total: {
       type: Number,
