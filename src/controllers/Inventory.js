@@ -391,6 +391,14 @@ class InventoryController {
         status: 400,
         message: "Insufficient stock for this operation",
       },
+      PERMISSION_DENIED_STOCK_ADJUSTMENT: {
+        status: 403,
+        message: "You do not have permission to adjust stock",
+      },
+      PERMISSION_DENIED_PRICE_ADJUSTMENT: {
+        status: 403,
+        message: "You do not have permission to adjust inventory prices",
+      },
       ITEMS_ARRAY_REQUIRED: {
         status: 400,
         message: "Items array is required for bulk creation",

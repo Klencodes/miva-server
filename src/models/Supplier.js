@@ -10,6 +10,10 @@ const SupplierSchema = new mongoose.Schema(
       default: randomUUID(),
       immutable: true,
     },
+    entity_id: {
+      type: String,
+      index: true,
+    },
     name: {
       type: String,
       required: true,

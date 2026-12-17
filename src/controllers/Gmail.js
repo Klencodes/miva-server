@@ -1,5 +1,6 @@
 // controllers/gmailController.js
 const { google } = require('googleapis');
+const jwt = require('jsonwebtoken');
 const { ApiResponse, ErrorResponse } = require('../utils/response'); // Adjust path as needed
 
 // Store tokens in memory (use database in production)
@@ -39,7 +40,12 @@ class GmailController {
           'https://www.googleapis.com/auth/gmail.compose',
           'https://www.googleapis.com/auth/gmail.labels'
         ],
-        prompt: 'consent'
+        prompt: 'consent',
+        state: jwt.sign(
+          { userId: req.user.id, purpose: 'gmail_oauth' },
+          process.env.JWT_SECRET,
+          { expiresIn: '10m' }
+        ),
       });
 
       console.log('Generated auth URL');
@@ -54,7 +60,7 @@ class GmailController {
 
   async handleCallback(req, res) {
     try {
-      const { code, error } = req.query;
+      const { code, error, state } = req.query;
       
       console.log('=== OAuth Callback Received ===');
       console.log('Code present:', !!code);
@@ -68,6 +74,16 @@ class GmailController {
         console.error('No code provided');
         const errorResponse = new ErrorResponse('Authorization code required');
         return res.status(400).json(errorResponse);
+      }
+
+      let callbackState;
+      try {
+        callbackState = jwt.verify(state, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+      } catch (_stateError) {
+        return res.status(400).json(new ErrorResponse('Invalid or expired OAuth state'));
+      }
+      if (callbackState.purpose !== 'gmail_oauth' || !callbackState.userId) {
+        return res.status(400).json(new ErrorResponse('Invalid OAuth state'));
       }
 
       const oauth2Client = new google.auth.OAuth2(
@@ -86,7 +102,7 @@ class GmailController {
       const profile = await gmail.users.getProfile({ userId: 'me' });
       console.log('Connected to Gmail for:', profile.data.emailAddress);
 
-      const userId = 'default_user';
+      const userId = callbackState.userId;
       userTokens.set(userId, {
         tokens,
         oauthClient: oauth2Client,
@@ -108,7 +124,7 @@ class GmailController {
 
   async getMessages(req, res) {
     try {
-      const userId = 'default_user';
+      const userId = req.user.id;
       const userData = userTokens.get(userId);
       
       if (!userData || !userData.tokens) {
@@ -173,7 +189,7 @@ class GmailController {
 
   async getMessageById(req, res) {
     try {
-      const userId = 'default_user';
+      const userId = req.user.id;
       const { messageId } = req.params;
       const userData = userTokens.get(userId);
       
@@ -214,7 +230,7 @@ class GmailController {
 
   async sendMessage(req, res) {
     try {
-      const userId = 'default_user';
+      const userId = req.user.id;
       const { to, subject, body, threadId } = req.body;
       const userData = userTokens.get(userId);
       
@@ -288,7 +304,7 @@ class GmailController {
 
   async replyToMessage(req, res) {
     try {
-      const userId = 'default_user';
+      const userId = req.user.id;
       const { messageId, replyBody } = req.body;
       const userData = userTokens.get(userId);
       
@@ -374,7 +390,7 @@ class GmailController {
 
   async modifyMessage(req, res) {
     try {
-      const userId = 'default_user';
+      const userId = req.user.id;
       const { messageId, action } = req.body;
       const userData = userTokens.get(userId);
       
@@ -456,7 +472,7 @@ class GmailController {
 
   async batchModifyMessages(req, res) {
     try {
-      const userId = 'default_user';
+      const userId = req.user.id;
       const { messageIds, action } = req.body;
       const userData = userTokens.get(userId);
       
@@ -546,7 +562,7 @@ class GmailController {
 
   async getUserProfile(req, res) {
     try {
-      const userId = 'default_user';
+      const userId = req.user.id;
       const userData = userTokens.get(userId);
       
       const apiResponse = new ApiResponse(
@@ -569,7 +585,7 @@ class GmailController {
 
   async checkConnection(req, res) {
     try {
-      const userId = 'default_user';
+      const userId = req.user.id;
       const userData = userTokens.get(userId);
       
       const apiResponse = new ApiResponse(
@@ -588,7 +604,7 @@ class GmailController {
 
   async disconnectGmail(req, res) {
     try {
-      const userId = 'default_user';
+      const userId = req.user.id;
       userTokens.delete(userId);
       
       const apiResponse = new ApiResponse(null, "Gmail disconnected successfully");

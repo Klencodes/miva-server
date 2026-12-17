@@ -388,6 +388,18 @@ class InventoryService {
         throw new Error('INVENTORY_ITEM_NOT_FOUND');
       }
 
+      const permissions = user?.permissions || {};
+      if (data.quantity !== undefined && Number(data.quantity) !== Number(item.quantity) && permissions.can_adjust_stock !== true) {
+        throw new Error('PERMISSION_DENIED_STOCK_ADJUSTMENT');
+      }
+      if (
+        ((data.cost !== undefined && Number(data.cost) !== Number(item.cost)) ||
+          (data.price !== undefined && Number(data.price) !== Number(item.price))) &&
+        permissions.can_adjust_price !== true
+      ) {
+        throw new Error('PERMISSION_DENIED_PRICE_ADJUSTMENT');
+      }
+
       // Check if part number already exists (if being changed)
       if (data.part_number && data.part_number !== item.part_number) {
         const existing = await Inventory.findOne({ 

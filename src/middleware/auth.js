@@ -1,5 +1,6 @@
 // middleware/auth.js
 const jwt = require('jsonwebtoken');
+const { User } = require('../models/User');
 const { logActivity, ActivityActions } = require('../utils/activityLogger');
 
 const AUTO_LOGOUT_ROLES = ['sales', 'viewer', 'technician'];
@@ -38,14 +39,27 @@ const authenticate = async (req, res, next) => {
       }
     }
 
-    // Set user with all decoded data including entities
+    // Load current authorization state instead of trusting long-lived JWT claims.
+    const user = await User.findOne({ id: decoded.id });
+    if (!user || !user.is_active) {
+      return res.status(401).json({
+        success: false,
+        message: 'Account is unavailable. Please sign in again.',
+        code: 'ACCOUNT_UNAVAILABLE',
+      });
+    }
+
+    const activeEntities = (user.entities || []).filter((entity) => entity.is_active !== false);
+
     req.user = {
-      id: decoded.id,
-      email: decoded.email,
-      name: decoded.name,
-      role: decoded.role,
-      entities: decoded.entities || [], // entities from token
-      primary_entity_id: decoded.primary_entity_id || null,
+      _id: user._id,
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      permissions: user.getEffectivePermissions(),
+      entities: activeEntities.map((entity) => entity.entity_id),
+      primary_entity_id: user.primary_entity_id || null,
     };
     
     next();
@@ -121,10 +135,45 @@ const authorize = (...allowedRoles) => (req, res, next) => {
 };
 
 const requirePermission = (permission) => (req, res, next) => {
-  if (!req.user?.permissions?.includes(permission)) {
+  const permissions = req.user?.permissions;
+  const legacyPermission = {
+    can_create_inventory: 'can_edit_inventory',
+    can_create_suppliers: 'can_manage_suppliers',
+    can_edit_suppliers: 'can_manage_suppliers',
+    can_delete_suppliers: 'can_manage_suppliers',
+    can_create_users: 'can_manage_users',
+    can_edit_users: 'can_manage_users',
+    can_delete_users: 'can_manage_users',
+  }[permission];
+  const explicitGrant = Array.isArray(permissions)
+    ? permissions.includes(permission)
+    : permissions?.[permission];
+  const granted = explicitGrant === undefined && legacyPermission
+    ? permissions?.[legacyPermission] === true
+    : explicitGrant === true;
+
+  if (!granted) {
     return res.status(403).json({
       success: false,
       message: `Permission denied: ${permission}`,
+      code: 'PERMISSION_DENIED',
+    });
+  }
+  next();
+};
+
+const requireAnyPermission = (...permissions) => (req, res, next) => {
+  const grants = req.user?.permissions;
+  const allowed = permissions.some((permission) => (
+    Array.isArray(grants)
+      ? grants.includes(permission)
+      : grants?.[permission] === true
+  ));
+
+  if (!allowed) {
+    return res.status(403).json({
+      success: false,
+      message: 'Insufficient permissions',
       code: 'PERMISSION_DENIED',
     });
   }
@@ -135,6 +184,7 @@ module.exports = {
   authenticate,
   authorize,
   requirePermission,
+  requireAnyPermission,
   requireEntity,
   getCurrentEntity,
 };

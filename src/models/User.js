@@ -14,8 +14,19 @@ const UserRoles = {
 // ==================== PERMISSIONS SCHEMA ====================
 const PermissionsSchema = new mongoose.Schema(
   {
+    can_view_inventory: { type: Boolean, default: undefined },
+    can_create_inventory: { type: Boolean, default: undefined },
     can_edit_inventory: { type: Boolean, default: false },
     can_delete_inventory: { type: Boolean, default: false },
+    can_view_suppliers: { type: Boolean, default: undefined },
+    can_create_suppliers: { type: Boolean, default: undefined },
+    can_edit_suppliers: { type: Boolean, default: undefined },
+    can_delete_suppliers: { type: Boolean, default: undefined },
+    can_view_users: { type: Boolean, default: undefined },
+    can_create_users: { type: Boolean, default: undefined },
+    can_edit_users: { type: Boolean, default: undefined },
+    can_delete_users: { type: Boolean, default: undefined },
+    can_view_invoices: { type: Boolean, default: undefined },
     can_create_invoice: { type: Boolean, default: false },
     can_edit_invoice: { type: Boolean, default: false },
     can_delete_invoice: { type: Boolean, default: false },
@@ -35,8 +46,19 @@ const PermissionsSchema = new mongoose.Schema(
 // ==================== DEFAULT PERMISSIONS BY ROLE ====================
 const defaultPermissionsForRole = (role) => {
   const base = {
+    can_view_inventory: false,
+    can_create_inventory: false,
     can_edit_inventory: false,
     can_delete_inventory: false,
+    can_view_suppliers: false,
+    can_create_suppliers: false,
+    can_edit_suppliers: false,
+    can_delete_suppliers: false,
+    can_view_users: false,
+    can_create_users: false,
+    can_edit_users: false,
+    can_delete_users: false,
+    can_view_invoices: false,
     can_create_invoice: false,
     can_edit_invoice: false,
     can_delete_invoice: false,
@@ -57,7 +79,18 @@ const defaultPermissionsForRole = (role) => {
     case UserRoles.ADMIN:
       return {
         ...base,
+        can_view_inventory: true,
+        can_create_inventory: true,
         can_edit_inventory: true,
+        can_view_suppliers: true,
+        can_create_suppliers: true,
+        can_edit_suppliers: true,
+        can_delete_suppliers: true,
+        can_view_users: true,
+        can_create_users: true,
+        can_view_invoices: true,
+        can_edit_users: true,
+        can_delete_users: true,
         can_create_invoice: true,
         can_edit_invoice: true,
         can_build_assembly: true,
@@ -72,6 +105,8 @@ const defaultPermissionsForRole = (role) => {
     case UserRoles.SALES:
       return {
         ...base,
+        can_view_inventory: true,
+        can_view_invoices: true,
         can_create_invoice: true,
         can_view_reports: true,
         can_edit_invoice: true,
@@ -79,12 +114,19 @@ const defaultPermissionsForRole = (role) => {
     case UserRoles.TECHNICIAN:
       return {
         ...base,
+        can_view_inventory: true,
         can_edit_inventory: true,
         can_build_assembly: true,
       };
     case UserRoles.VIEWER:
     default:
-      return { ...base, can_view_reports: true };
+      return {
+        ...base,
+        can_view_inventory: true,
+        can_view_suppliers: true,
+        can_view_invoices: true,
+        can_view_reports: true,
+      };
   }
 };
 
@@ -213,13 +255,9 @@ UserSchema.pre("save", async function (next) {
 // Set default permissions when role is assigned for the first time
 UserSchema.pre("save", function (next) {
   if (this.isNew || this.isModified("role")) {
-    // Only set permissions if they don't exist or are empty
-    const existing = this.permissions?.toObject?.() || this.permissions || {};
-    const hasAnyPermission = Object.values(existing).some(
-      (val) => val === true
-    );
-
-    if (!hasAnyPermission) {
+    // Apply role defaults only when the caller did not explicitly supply grants.
+    // Explicit all-false permissions must remain denied (do not promote them).
+    if (!this.isModified("permissions")) {
       this.permissions = defaultPermissionsForRole(this.role);
     }
   }
@@ -291,6 +329,27 @@ UserSchema.methods.toSafeObject = function () {
 // Check if user has a specific permission
 UserSchema.methods.hasPermission = function (permission) {
   return this.permissions?.[permission] === true;
+};
+
+UserSchema.methods.getEffectivePermissions = function () {
+  const stored = this.permissions?.toObject?.() || this.permissions || {};
+  const defaults = defaultPermissionsForRole(this.role);
+  const legacyGrantFor = {
+    can_create_inventory: 'can_edit_inventory',
+    can_create_suppliers: 'can_manage_suppliers',
+    can_edit_suppliers: 'can_manage_suppliers',
+    can_delete_suppliers: 'can_manage_suppliers',
+    can_create_users: 'can_manage_users',
+    can_edit_users: 'can_manage_users',
+    can_delete_users: 'can_manage_users',
+  };
+
+  return Object.fromEntries(Object.entries(defaults).map(([key, defaultValue]) => {
+    if (stored[key] !== undefined) return [key, stored[key] === true];
+    const legacyKey = legacyGrantFor[key];
+    if (legacyKey && stored[legacyKey] === true) return [key, true];
+    return [key, defaultValue === true];
+  }));
 };
 
 // Check if user has any of the given permissions

@@ -2,7 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const ExpenseController = require('../controllers/Expense');
-const { authenticate, requireEntity } = require('../middleware/auth');
+const { authenticate, requireEntity, authorize } = require('../middleware/auth');
 
 // All routes require authentication
 router.use(authenticate);
@@ -21,9 +21,9 @@ router.get('/stats/status', ExpenseController.getExpenseStatusBreakdown);
 // Main expense CRUD
 router.get('/', ExpenseController.getExpenses);
 router.get('/:id', ExpenseController.getExpenseById);
-router.post('/', ExpenseController.createExpense);
-router.put('/:id', ExpenseController.updateExpense);
-router.patch('/:id/pay', ExpenseController.markExpenseAsPaid);
-router.delete('/:id', ExpenseController.deleteExpense);
+router.post('/', authorize('admin', 'super_admin'), ExpenseController.createExpense);
+router.put('/:id', authorize('admin', 'super_admin'), ExpenseController.updateExpense);
+router.patch('/:id/pay', authorize('admin', 'super_admin'), ExpenseController.markExpenseAsPaid);
+router.delete('/:id', authorize('admin', 'super_admin'), ExpenseController.deleteExpense);
 
 module.exports = router;

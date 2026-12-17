@@ -14,9 +14,9 @@ class SupplierService {
   /**
    * Get all suppliers with pagination and filtering
    */
-  async getSuppliers(filters = {}, page = 1, limit = 10) {
+  async getSuppliers(filters = {}, page = 1, limit = 10, entityId) {
     const skip = (page - 1) * limit;
-    const query = {};
+    const query = entityId && entityId !== 'ALL_ENTITIES' ? { entity_id: entityId } : {};
 
     if (filters.search) {
       query.$or = [
@@ -69,8 +69,10 @@ class SupplierService {
   /**
    * Get supplier by ID
    */
-  async getSupplierById(id) {
-    const supplier = await Supplier.findOne({ id });
+  async getSupplierById(id, entityId) {
+    const query = { id };
+    if (entityId && entityId !== 'ALL_ENTITIES') query.entity_id = entityId;
+    const supplier = await Supplier.findOne(query);
     if (!supplier) {
       throw new Error('SUPPLIER_NOT_FOUND');
     }
@@ -91,6 +93,9 @@ class SupplierService {
    * Create a new supplier
    */
   async createSupplier(data, req) {
+    if (!req.entityId || req.entityId === 'ALL_ENTITIES') {
+      throw new Error('ENTITY_REQUIRED_FOR_CREATE');
+    }
     const {
       name,
       email,
@@ -142,6 +147,7 @@ class SupplierService {
     }
 
     const supplier = new Supplier({
+      entity_id: req.entityId,
       name,
       email: email.toLowerCase(),
       phone_code: phone_code || '+233',
@@ -169,7 +175,7 @@ class SupplierService {
       user_id: req.user?._id || null,
       user_name: req.user?.name || 'system',
       user_role: req.user?.role || 'system',
-      action: 'supplier_created',
+      action: 'SUPPLIER_CREATED',
       description: `Supplier created: ${supplier.name}`,
       metadata: {
         supplier_id: supplier.id,
@@ -188,7 +194,9 @@ class SupplierService {
    * Update a supplier
    */
   async updateSupplier(id, data, req) {
-    const supplier = await Supplier.findOne({ id });
+    const supplierQuery = { id };
+    if (req.entityId !== 'ALL_ENTITIES') supplierQuery.entity_id = req.entityId;
+    const supplier = await Supplier.findOne(supplierQuery);
     if (!supplier) {
       throw new Error('SUPPLIER_NOT_FOUND');
     }
@@ -270,7 +278,7 @@ class SupplierService {
       user_id: req.user?._id || null,
       user_name: req.user?.name || 'system',
       user_role: req.user?.role || 'system',
-      action: 'supplier_updated',
+      action: 'SUPPLIER_UPDATED',
       description: `Supplier updated: ${supplier.name}`,
       metadata: {
         supplier_id: supplier.id,
@@ -289,7 +297,9 @@ class SupplierService {
    * Delete a supplier
    */
   async deleteSupplier(id, req) {
-    const supplier = await Supplier.findOne({ id });
+    const supplierQuery = { id };
+    if (req.entityId !== 'ALL_ENTITIES') supplierQuery.entity_id = req.entityId;
+    const supplier = await Supplier.findOne(supplierQuery);
     if (!supplier) {
       throw new Error('SUPPLIER_NOT_FOUND');
     }
@@ -300,7 +310,7 @@ class SupplierService {
       user_id: req.user?._id || null,
       user_name: req.user?.name || 'system',
       user_role: req.user?.role || 'system',
-      action: 'supplier_deleted',
+      action: 'SUPPLIER_DELETED',
       description: `Supplier deleted: ${supplier.name}`,
       metadata: {
         supplier_id: supplier.id,
@@ -317,8 +327,10 @@ class SupplierService {
   /**
    * Get supplier statistics
    */
-  async getSupplierStats() {
+  async getSupplierStats(entityId) {
+    const match = entityId && entityId !== 'ALL_ENTITIES' ? { entity_id: entityId } : {};
     const stats = await Supplier.aggregate([
+      { $match: match },
       {
         $group: {
           _id: null,

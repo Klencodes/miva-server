@@ -4,6 +4,20 @@ const { Entity, Branch } = require("../models/Entity");
 const { logActivity, ActivityActions } = require("../utils/activityLogger");
 
 class UserService {
+  assertCanAssignRole(role, req) {
+    if ([UserRoles.ADMIN, UserRoles.SUPER_ADMIN].includes(role) && req.user?.role !== UserRoles.SUPER_ADMIN) {
+      throw new Error("INSUFFICIENT_PRIVILEGE");
+    }
+  }
+
+  assertCanGrantPermissions(permissions, req) {
+    const granted = req.user?.permissions || {};
+    const denied = Object.entries(permissions || {}).some(([key, enabled]) => (
+      enabled === true && granted[key] !== true
+    ));
+    if (denied) throw new Error("INSUFFICIENT_PRIVILEGE");
+  }
+
   /**
    * Get all users with pagination and filtering
    */
@@ -320,6 +334,8 @@ class UserService {
     if (!Object.values(UserRoles).includes(userRole)) {
       throw new Error("INVALID_ROLE");
     }
+    this.assertCanAssignRole(userRole, req);
+    this.assertCanGrantPermissions(permissions, req);
 
     // Build entity associations
     const entities = await this.buildEntityAssociations(
@@ -409,6 +425,9 @@ class UserService {
     if (!user) {
       throw new Error("USER_NOT_FOUND");
     }
+    if (user.role === UserRoles.SUPER_ADMIN && req.user?.role !== UserRoles.SUPER_ADMIN) {
+      throw new Error("INSUFFICIENT_PRIVILEGE");
+    }
 
     // Check email uniqueness if being updated
     if (email && email.toLowerCase() !== user.email) {
@@ -434,11 +453,14 @@ class UserService {
       if (!Object.values(UserRoles).includes(role)) {
         throw new Error("INVALID_ROLE");
       }
+      this.assertCanAssignRole(role, req);
       user.role = role;
     }
 
     if (permissions) {
-      user.permissions = { ...user.permissions, ...permissions };
+      this.assertCanGrantPermissions(permissions, req);
+      const currentPermissions = user.permissions?.toObject?.() || user.permissions || {};
+      user.permissions = { ...currentPermissions, ...permissions };
     }
 
     // Update password if provided
@@ -1028,6 +1050,9 @@ class UserService {
    */
   sanitizeUser(user) {
     const userObj = user.toObject ? user.toObject() : user;
+    const storedPermissions = user.getEffectivePermissions
+      ? user.getEffectivePermissions()
+      : this.getEffectivePermissions(userObj);
     const sanitized = {
       id: userObj.id,
       name: userObj.name,
@@ -1039,7 +1064,7 @@ class UserService {
       role: userObj.role,
       is_active: userObj.is_active,
       verified: userObj.verified,
-      permissions: userObj.permissions || {},
+      permissions: storedPermissions,
       entities: userObj.entities || [],
       primary_entity_id: userObj.primary_entity_id || null,
       primary_branch_id: userObj.primary_branch_id || null,
@@ -1047,6 +1072,27 @@ class UserService {
       updated_at: userObj.updated_at,
     };
     return sanitized;
+  }
+
+  getEffectivePermissions(user) {
+    const stored = user.permissions?.toObject?.() || user.permissions || {};
+    const defaults = defaultPermissionsForRole(user.role);
+    const legacyGrantFor = {
+      can_create_inventory: 'can_edit_inventory',
+      can_create_suppliers: 'can_manage_suppliers',
+      can_edit_suppliers: 'can_manage_suppliers',
+      can_delete_suppliers: 'can_manage_suppliers',
+      can_create_users: 'can_manage_users',
+      can_edit_users: 'can_manage_users',
+      can_delete_users: 'can_manage_users',
+    };
+
+    return Object.fromEntries(Object.entries(defaults).map(([key, defaultValue]) => {
+      if (stored[key] !== undefined) return [key, stored[key] === true];
+      const legacyKey = legacyGrantFor[key];
+      if (legacyKey && stored[legacyKey] === true) return [key, true];
+      return [key, defaultValue === true];
+    }));
   }
 }
 

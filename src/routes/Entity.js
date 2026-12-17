@@ -2,11 +2,12 @@
 const express = require("express");
 const router = express.Router();
 const EntityController = require("../controllers/Entity");
-const { authenticate } = require("../middleware/auth");
+const { authenticate, authorize } = require("../middleware/auth");
 const { autoLog, ActivityActions } = require("../utils/activityLogger");
 
 // All routes require authentication
 router.use(authenticate);
+router.use(authorize('admin', 'super_admin'));
 
 // Entity routes
 router.post( "/", autoLog(ActivityActions.ENTITY_CREATED, "Entity"), EntityController.create );

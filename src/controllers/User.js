@@ -464,6 +464,10 @@ class UserController {
       },
       USER_NOT_FOUND: { status: 404, message: "User not found" },
       INVALID_ROLE: { status: 400, message: "Invalid role specified" },
+      INSUFFICIENT_PRIVILEGE: {
+        status: 403,
+        message: "You cannot assign roles or permissions that exceed your own authority",
+      },
       MISSING_ACTIVE_STATUS: {
         status: 400,
         message: "Active status (is_active) is required",

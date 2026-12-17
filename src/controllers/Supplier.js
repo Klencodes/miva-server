@@ -25,7 +25,8 @@ class SupplierController {
       const result = await SupplierService.getSuppliers(
         filters,
         parseInt(page),
-        parseInt(limit)
+        parseInt(limit),
+        req.entityId
       );
 
       // Generate pagination links
@@ -56,7 +57,7 @@ class SupplierController {
   async getSupplierById(req, res) {
     try {
       const { id } = req.params;
-      const supplier = await SupplierService.getSupplierById(id);
+      const supplier = await SupplierService.getSupplierById(id, req.entityId);
 
       const response = new ApiResponse(supplier, "Supplier retrieved successfully");
       return res.json(response);
@@ -117,7 +118,7 @@ class SupplierController {
    */
   async getSupplierStats(req, res) {
     try {
-      const stats = await SupplierService.getSupplierStats();
+      const stats = await SupplierService.getSupplierStats(req.entityId);
 
       const response = new ApiResponse(stats, "Supplier statistics retrieved successfully");
       return res.json(response);
@@ -161,6 +162,7 @@ class SupplierController {
       TAX_ID_ALREADY_EXISTS: { status: 409, message: 'Tax ID already exists' },
       REGISTRATION_NUMBER_ALREADY_EXISTS: { status: 409, message: 'Registration number already exists' },
       NO_SUPPLIERS_TO_IMPORT: { status: 400, message: 'No suppliers to import' },
+      ENTITY_REQUIRED_FOR_CREATE: { status: 400, message: 'Select a specific entity before creating suppliers' },
     };
 
     // Check for MongoDB duplicate key error

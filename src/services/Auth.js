@@ -1,5 +1,5 @@
 // services/authService.js
-const { User } = require("../models/User");
+const { User, defaultPermissionsForRole } = require("../models/User");
 const OTP = require("../models/OTP");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
@@ -41,9 +41,9 @@ class AuthService {
       throw new Error("PASSWORD_TOO_SHORT");
     }
 
-    // Check if any admin already exists
-    const existingAdmin = await User.findOne({ role: "admin" });
-    if (existingAdmin) {
+    // Bootstrap is only allowed before the first account exists.
+    const existingUsers = await User.countDocuments();
+    if (existingUsers > 0) {
       throw new Error("ADMIN_ALREADY_EXISTS");
     }
 
@@ -63,22 +63,7 @@ class AuthService {
       phone: phone || "",
       address: address || "",
       role: "admin",
-      permissions: {
-        can_edit_inventory: true,
-        can_delete_inventory: true,
-        can_create_invoice: true,
-        can_edit_invoice: true,
-        can_delete_invoice: true,
-        can_build_assembly: true,
-        can_manage_users: true,
-        can_manage_suppliers: true,
-        can_manage_customers: true,
-        can_view_reports: true,
-        can_manage_settings: true,
-        can_view_activity_logs: true,
-        can_adjust_stock: true,
-        can_adjust_price: true,
-      },
+      permissions: defaultPermissionsForRole('super_admin'),
       is_active: true,
       verified: true,
     });
@@ -487,7 +472,9 @@ forgotPassword = async (email, req) => {
       last_name: userObj.last_name,
       email: userObj.email,
       role: userObj.role,
-      permissions: userObj.permissions || {},
+      permissions: typeof user.getEffectivePermissions === 'function'
+        ? user.getEffectivePermissions()
+        : userObj.permissions || {},
       phone: userObj.phone || "",
       address: userObj.address || "",
       verified: userObj.verified || false,
