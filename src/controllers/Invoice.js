@@ -3,6 +3,7 @@ const InvoiceService = require('../services/Invoice');
 const { getCurrentEntity } = require('../middleware/auth');
 const { ApiResponse, ErrorResponse } = require('../utils/response');
 const Pagination = require('../utils/pagination');
+const PDFDocument = require('pdfkit');
 
 class InvoiceController {
   /**
@@ -472,15 +473,34 @@ class InvoiceController {
 
       const invoice = await InvoiceService.getInvoiceById(entityId, id);
 
-      const response = new ApiResponse(
-        { 
-          invoice,
-          format,
-          download_url: `/api/invoices/${id}/download?format=${format}`
-        },
-        "Invoice exported successfully"
-      );
-      return res.status(200).json(response);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename="invoice-${invoice.number}.pdf"`);
+
+      const doc = new PDFDocument({ margin: 50 });
+      doc.pipe(res);
+      doc.fontSize(20).text('INVOICE', { align: 'right' });
+      doc.moveDown();
+      doc.fontSize(12).text(`Invoice #: ${invoice.number}`);
+      doc.text(`Date: ${invoice.date ? new Date(invoice.date).toLocaleDateString() : '-'}`);
+      doc.text(`Customer: ${invoice.customer?.name || 'Walk-In-Client'}`);
+      if (invoice.customer?.email) doc.text(`Email: ${invoice.customer.email}`);
+      if (invoice.customer?.phone) doc.text(`Phone: ${invoice.customer.phone}`);
+      doc.moveDown();
+
+      (invoice.items || []).forEach((item) => {
+        doc.text(`${item.name}  |  ${item.quantity} ${item.unit || 'pcs'}  |  ${invoice.currency || 'GHS'} ${(item.price * item.quantity).toFixed(2)}`);
+      });
+
+      doc.moveDown();
+      doc.text(`Subtotal: ${invoice.currency || 'GHS'} ${(invoice.subtotal || 0).toFixed(2)}`);
+      doc.text(`Discount: ${invoice.currency || 'GHS'} ${(invoice.discount_total || 0).toFixed(2)}`);
+      doc.text(`Total: ${invoice.currency || 'GHS'} ${(invoice.total || 0).toFixed(2)}`);
+      doc.text(`Amount Paid: ${invoice.currency || 'GHS'} ${(invoice.amount_paid || 0).toFixed(2)}`);
+      doc.text(`Balance: ${invoice.currency || 'GHS'} ${(invoice.remaining_balance || 0).toFixed(2)}`);
+      if (invoice.notes) {
+        doc.moveDown().text(`Notes: ${invoice.notes}`);
+      }
+      doc.end();
     } catch (error) {
       return this.handleError(error, res);
     }

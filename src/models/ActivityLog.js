@@ -72,6 +72,10 @@ const ActivityLogSchema = new mongoose.Schema(
     ip_address: { type: String },
     user_agent: { type: String },
     status: { type: String, enum: ['success', 'failure'], default: 'success' },
+    entity_id: { type: String, index: true },
+    read_by: { type: [String], default: [] },
+    archived_by: { type: [String], default: [] },
+    deleted_by: { type: [String], default: [] },
   },
   {
     timestamps: { createdAt: 'created_at', updatedAt: false },

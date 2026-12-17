@@ -226,10 +226,10 @@ InvoiceSchema.pre('save', function(next) {
   
   // Calculate taxes (based on subtotal after discount)
   const taxableAmount = this.subtotal - this.discount_total;
-  this.vat = (taxableAmount * (this.vat_rate || 0)) / 100;
-  this.nhil = (taxableAmount * (this.nhil_rate || 0)) / 100;
-  this.getfund = (taxableAmount * (this.getfund_rate || 0)) / 100;
-  this.covid_levy = (taxableAmount * (this.covid_levy_rate || 0)) / 100;
+  this.vat = this.vat_enabled ? (taxableAmount * (this.vat_rate || 0)) / 100 : 0;
+  this.nhil = this.nhil_enabled ? (taxableAmount * (this.nhil_rate || 0)) / 100 : 0;
+  this.getfund = this.getfund_enabled ? (taxableAmount * (this.getfund_rate || 0)) / 100 : 0;
+  this.covid_levy = this.covid_levy_enabled ? (taxableAmount * (this.covid_levy_rate || 0)) / 100 : 0;
   
   // Calculate total
   this.total = taxableAmount + this.vat + this.nhil + this.getfund + this.covid_levy;

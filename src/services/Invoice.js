@@ -1,6 +1,7 @@
 // services/InvoiceService.js
 const Invoice = require('../models/Invoice');
 const Payment = require('../models/Payment');
+const Inventory = require('../models/Inventory');
 const { Branch } = require('../models/Entity');
 const { logActivity, ActivityActions } = require('../utils/activityLogger');
 
@@ -215,6 +216,19 @@ async getInvoices(entityId, filters = {}, page = 1, limit = 10) {
         item.cost = this.formatCurrency(item.cost || 0);
       }
 
+      // Decrement inventory stock after validating invoice items.
+      for (const item of data.items) {
+        const inventoryItem = await Inventory.findOne({ entity_id: entityId, branch_id: data.branch_id, id: item.id });
+        if (inventoryItem) {
+          if (inventoryItem.quantity < item.quantity) {
+            throw new Error('INSUFFICIENT_STOCK');
+          }
+          inventoryItem.quantity -= item.quantity;
+          inventoryItem.updated_by = user?.id || 'system';
+          await inventoryItem.save();
+        }
+      }
+
       const invoice = new Invoice({
         entity_id: entityId,
         branch_id: data.branch_id,
@@ -301,11 +315,23 @@ async getInvoices(entityId, filters = {}, page = 1, limit = 10) {
       if (data.due_date) invoice.due_date = data.due_date;
       if (data.customer) invoice.customer = { ...invoice.customer, ...data.customer };
       if (data.items) {
-        invoice.items = data.items.map(item => ({
-          ...item,
-          price: this.formatCurrency(item.price || 0),
-          cost: this.formatCurrency(item.cost || 0),
-        }));
+        for (const oldItem of invoice.items || []) {
+          const inventoryItem = await Inventory.findOne({ entity_id: entityId, branch_id: invoice.branch_id, id: oldItem.id });
+          if (inventoryItem) {
+            inventoryItem.quantity += oldItem.quantity;
+            inventoryItem.updated_by = user?.id || 'system';
+            await inventoryItem.save();
+          }
+        }
+        for (const newItem of data.items) {
+          const inventoryItem = await Inventory.findOne({ entity_id: entityId, branch_id: data.branch_id || invoice.branch_id, id: newItem.id });
+          if (inventoryItem) {
+            if (inventoryItem.quantity < newItem.quantity) throw new Error('INSUFFICIENT_STOCK');
+            inventoryItem.quantity -= newItem.quantity;
+            inventoryItem.updated_by = user?.id || 'system';
+            await inventoryItem.save();
+          }
+        }
       }
       if (data.discount_type) invoice.discount_type = data.discount_type;
       if (data.discount_rate !== undefined) invoice.discount_rate = data.discount_rate;
@@ -483,7 +509,15 @@ async addPayment(entityId, id, paymentData, user) {
 
       await payment.save();
 
-      // Mark invoice as paid
+      // Record and mark the payment
+      invoice.addPaymentWithSkip({
+        payment_id: payment.id,
+        amount: remaining,
+        method: 'Credit',
+        reference: `PAID-${invoice.number}`,
+        date: new Date(),
+        notes: 'Full payment via mark as paid',
+      });
       invoice.markAsPaid();
       invoice.updated_by = user?.id || 'system';
       await invoice.save();
@@ -532,6 +566,15 @@ async addPayment(entityId, id, paymentData, user) {
         throw new Error('PAID_INVOICE_CANNOT_BE_CANCELLED');
       }
 
+      for (const item of invoice.items || []) {
+        const inventoryItem = await Inventory.findOne({ entity_id: entityId, branch_id: invoice.branch_id, id: item.id });
+        if (inventoryItem) {
+          inventoryItem.quantity += item.quantity;
+          inventoryItem.updated_by = user?.id || 'system';
+          await inventoryItem.save();
+        }
+      }
+
       invoice.cancel();
       invoice.updated_by = user?.id || 'system';
       await invoice.save();
@@ -573,6 +616,16 @@ async addPayment(entityId, id, paymentData, user) {
 
       if (invoice.status !== 'draft' && invoice.status !== 'cancelled') {
         throw new Error('INVOICE_CANNOT_BE_DELETED');
+      }
+
+      // Restore inventory quantities
+      for (const item of invoice.items || []) {
+        const inventoryItem = await Inventory.findOne({ entity_id: entityId, branch_id: invoice.branch_id, id: item.id });
+        if (inventoryItem) {
+          inventoryItem.quantity += item.quantity;
+          inventoryItem.updated_by = user?.id || 'system';
+          await inventoryItem.save();
+        }
       }
 
       // Delete associated payments

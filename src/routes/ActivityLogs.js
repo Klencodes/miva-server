@@ -26,20 +26,54 @@ router.get('/', async (req, res) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20));
     const skip = (page - 1) * limit;
 
-    const filter = {};
+    const filter = { deleted_by: { $ne: String(req.user.id) } };
+
+    const entityId = req.headers['x-entity'];
+    if (entityId) {
+      filter.$or = [{ entity_id: entityId }, { 'metadata.entity_id': entityId }];
+    }
 
     if (req.query.user_id) filter.user_id = req.query.user_id;
-    if (req.query.action) filter.action = req.query.action;
     if (req.query.resource) filter.resource = req.query.resource;
     if (req.query.status) filter.status = req.query.status;
 
-    if (req.query.from || req.query.to) {
-      filter.created_at = {};
-      if (req.query.from) filter.created_at.$gte = new Date(req.query.from);
-      if (req.query.to) filter.created_at.$lte = new Date(req.query.to);
+    const actionCategory = req.query.category || req.query.type;
+    const categoryPatterns = {
+      login: ['^LOGIN', '^LOGOUT', '^SESSION_EXPIRED'],
+      user: ['^USER_', '^PASSWORD_CHANGED'],
+      email: ['^EMAIL_', '^PASSWORD_RESET'],
+      invoice: ['^INVOICE_'],
+      payment: ['^INVOICE_PAYMENT_', '^INVOICE_MARKED_PAID'],
+      entity: ['^ENTITY_', '^BRANCH_'],
+      alert: ['^ALERT'],
+      system: ['^SYSTEM_', '^SETTINGS_', '^DASHBOARD_'],
+    };
+    if (actionCategory && actionCategory !== 'all' && categoryPatterns[actionCategory]) {
+      filter.action = { $regex: `(${categoryPatterns[actionCategory].join('|')})`, $options: 'i' };
+    } else if (req.query.action) {
+      filter.action = req.query.action;
     }
 
-    const [logs, total] = await Promise.all([
+    const dateFrom = req.query.date_from || req.query.from;
+    const dateTo = req.query.date_to || req.query.to;
+    if (dateFrom || dateTo) {
+      filter.created_at = {};
+      if (dateFrom) filter.created_at.$gte = new Date(dateFrom);
+      if (dateTo) filter.created_at.$lte = new Date(dateTo);
+    }
+
+    if (req.query.search) {
+      const escaped = String(req.query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const searchRegex = new RegExp(escaped, 'i');
+      filter.$and = [{ $or: [{ description: searchRegex }, { user_name: searchRegex }, { action: searchRegex }] }];
+    }
+
+    if (req.query.read === 'true') filter.read_by = String(req.user.id);
+    if (req.query.read === 'false') filter.read_by = { $ne: String(req.user.id) };
+    if (req.query.archived === 'true') filter.archived_by = String(req.user.id);
+    if (req.query.archived === 'false') filter.archived_by = { $ne: String(req.user.id) };
+
+    const [rawLogs, total] = await Promise.all([
       ActivityLog.find(filter)
         .sort({ created_at: -1 })
         .skip(skip)
@@ -47,6 +81,13 @@ router.get('/', async (req, res) => {
         .lean(),
       ActivityLog.countDocuments(filter),
     ]);
+
+    const userId = String(req.user.id);
+    const logs = rawLogs.map((log) => ({
+      ...log,
+      read: (log.read_by || []).includes(userId),
+      archived: (log.archived_by || []).includes(userId),
+    }));
 
     res.json({
       success: true,
@@ -84,6 +125,60 @@ router.get('/summary', async (req, res) => {
     console.error('Activity summary error:', error);
     res.status(500).json({ error: 'Failed to fetch summary' });
   }
+});
+
+/**
+ * PATCH /api/activity-logs/:id/read
+ * Marks a specific activity log as read.
+ */
+router.patch('/:id/read', async (req, res) => {
+  await ActivityLog.updateOne({ _id: req.params.id }, { $addToSet: { read_by: String(req.user.id) } });
+  res.json({ success: true, results: { id: req.params.id, read: true } });
+});
+
+/**
+ * PATCH /api/activity-logs/:id/unread
+ * Marks a specific activity log as unread.
+ */
+router.patch('/:id/unread', async (req, res) => {
+  await ActivityLog.updateOne({ _id: req.params.id }, { $pull: { read_by: String(req.user.id) } });
+  res.json({ success: true, results: { id: req.params.id, read: false } });
+});
+
+/**
+ * PATCH /api/activity-logs/:id/archive
+ * Archives a specific activity log.
+ */
+router.patch('/:id/archive', async (req, res) => {
+  await ActivityLog.updateOne({ _id: req.params.id }, { $addToSet: { archived_by: String(req.user.id) } });
+  res.json({ success: true, results: { id: req.params.id, archived: true } });
+});
+
+/**
+ * PATCH /api/activity-logs/:id/unarchive
+ * Unarchives a specific activity log.
+ */
+router.patch('/:id/unarchive', async (req, res) => {
+  await ActivityLog.updateOne({ _id: req.params.id }, { $pull: { archived_by: String(req.user.id) } });
+  res.json({ success: true, results: { id: req.params.id, archived: false } });
+});
+
+/**
+ * DELETE /api/activity-logs/:id
+ * Soft deletes a specific activity log.
+ */
+router.delete('/:id', async (req, res) => {
+  await ActivityLog.updateOne({ _id: req.params.id }, { $addToSet: { deleted_by: String(req.user.id) } });
+  res.json({ success: true, results: { id: req.params.id, deleted: true } });
+});
+
+/**
+ * POST /api/activity-logs/mark-all-read
+ * Marks all activity logs as read for the user.
+ */
+router.post('/mark-all-read', async (req, res) => {
+  await ActivityLog.updateMany({ deleted_by: { $ne: String(req.user.id) } }, { $addToSet: { read_by: String(req.user.id) } });
+  res.json({ success: true, results: { read: true } });
 });
 
 module.exports = router;
