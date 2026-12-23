@@ -20,6 +20,7 @@ router.get('/', InvoiceController.getInvoices);
 router.get('/stats', InvoiceController.getInvoiceStats);
 router.get('/next-number', InvoiceController.getNextInvoiceNumber);
 router.get('/overdue', InvoiceController.getOverdueInvoices);
+router.get('/customer-ledger', InvoiceController.getCustomerLedger);
 
 router.post('/', requirePermission('can_create_invoice'), InvoiceController.createInvoice);
 router.post('/bulk', requirePermission('can_create_invoice'), InvoiceController.bulkCreateInvoices);

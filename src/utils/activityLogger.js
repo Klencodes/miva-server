@@ -27,7 +27,10 @@ const logActivity = async ({
       resource_id: resource_id?.toString(),
       description,
       metadata,
-      entity_id: req?.headers?.['x-entity'] || metadata?.entity_id || undefined,
+      entity_id: (req?.entityId && req.entityId !== 'ALL_ENTITIES')
+        || (req?.headers?.['x-entity'] && req.headers['x-entity'] !== 'ALL_ENTITIES')
+        || metadata?.entity_id
+        || undefined,
       ip_address,
       user_agent,
       status,

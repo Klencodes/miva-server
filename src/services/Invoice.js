@@ -119,6 +119,67 @@ async getInvoices(entityId, filters = {}, page = 1, limit = 10) {
   }
 }
 
+/**
+ * Get a customer's issued invoices and payment history within an entity.
+ */
+async getCustomerLedger(entityId, customerName, branchId = null, page = 1, limit = 20) {
+  if (!entityId) {
+    throw new Error('ENTITY_ID_REQUIRED');
+  }
+
+  const query = {
+    entity_id: entityId,
+    'customer.name': customerName,
+    status: 'invoiced',
+  };
+  if (branchId) query.branch_id = branchId;
+
+  const skip = (page - 1) * limit;
+  const [invoices, count, summaries] = await Promise.all([
+    Invoice.find(query).sort({ date: -1 }).skip(skip).limit(limit).lean(),
+    Invoice.countDocuments(query),
+    Invoice.aggregate([
+      { $match: query },
+      {
+        $group: {
+          _id: null,
+          total_invoiced: { $sum: '$total' },
+          total_paid: { $sum: { $ifNull: ['$amount_paid', 0] } },
+          total_owing: {
+            $sum: {
+              $max: [
+                { $subtract: ['$total', { $ifNull: ['$amount_paid', 0] }] },
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ]),
+  ]);
+
+  const summary = summaries[0] || { total_invoiced: 0, total_paid: 0, total_owing: 0 };
+  return {
+    summary: {
+      invoice_count: count,
+      total_invoiced: this.formatCurrency(summary.total_invoiced || 0),
+      total_paid: this.formatCurrency(summary.total_paid || 0),
+      total_owing: this.formatCurrency(summary.total_owing || 0),
+    },
+    invoices: invoices.map((invoice) => ({
+      ...invoice,
+      total: this.formatCurrency(invoice.total || 0),
+      amount_paid: this.formatCurrency(invoice.amount_paid || 0),
+      remaining_balance: this.formatCurrency((invoice.total || 0) - (invoice.amount_paid || 0)),
+      payments: (invoice.payments || []).slice().sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0)),
+    })),
+    count,
+    page,
+    limit,
+    totalPages: Math.ceil(count / limit),
+  };
+}
+
   /**
    * Get invoice by ID
    */

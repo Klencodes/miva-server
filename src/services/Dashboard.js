@@ -90,6 +90,7 @@ class DashboardService {
         inventoryByType,
         lowStockCount,
         invoiceStatusBreakdown,
+        customerOwings,
         entityStats,
         branchStats,
       ] = await Promise.all([
@@ -102,6 +103,7 @@ class DashboardService {
         this.getInventoryByType(entityId, branch_id),
         this.getLowStockCount(entityId, branch_id),
         this.getInvoiceStatusBreakdown(entityId, dateFilter, branch_id),
+        this.getCustomerOwings(entityId, branch_id),
         this.getEntityStats(entityId),
         this.getBranchStats(entityId, branch_id),
       ]);
@@ -136,6 +138,7 @@ class DashboardService {
         },
         inventory: inventoryStats,
         invoices: invoiceStats,
+        receivables: customerOwings,
         expenses: expenseStats,
         recent_transactions: recentTransactions,
         weekly_sales: weeklySales,
@@ -667,6 +670,59 @@ class DashboardService {
       invoice_count: item.invoice_count || 0,
       last_invoice: item.last_invoice,
     }));
+  }
+
+  /**
+   * Get current outstanding invoice balances by customer.
+   * Draft, quoted, and cancelled invoices are not receivables.
+   */
+  async getCustomerOwings(entityId = null, branchId = null) {
+    const matchQuery = {
+      ...this._entityMatch(entityId),
+      ...this._branchMatch(branchId),
+      status: 'invoiced',
+      $expr: { $gt: [{ $subtract: ['$total', { $ifNull: ['$amount_paid', 0] }] }, 0] },
+    };
+
+    const [totals, customers] = await Promise.all([
+      Invoice.aggregate([
+        { $match: matchQuery },
+        {
+          $group: {
+            _id: null,
+            total_owing: { $sum: { $subtract: ['$total', { $ifNull: ['$amount_paid', 0] }] } },
+            customer_names: { $addToSet: '$customer.name' },
+          },
+        },
+      ]),
+      Invoice.aggregate([
+        { $match: matchQuery },
+        {
+          $group: {
+            _id: '$customer.name',
+            email: { $first: '$customer.email' },
+            phone: { $first: '$customer.phone' },
+            total_owing: { $sum: { $subtract: ['$total', { $ifNull: ['$amount_paid', 0] }] } },
+            invoice_count: { $sum: 1 },
+          },
+        },
+        { $sort: { total_owing: -1, _id: 1 } },
+        { $limit: 20 },
+      ]),
+    ]);
+
+    const summary = totals[0] || { total_owing: 0, customer_names: [] };
+    return {
+      total_owing: this.formatCurrency(summary.total_owing || 0),
+      customer_count: summary.customer_names?.filter(Boolean).length || 0,
+      customers: customers.map((customer) => ({
+        name: customer._id || 'Unknown Customer',
+        email: customer.email || '',
+        phone: customer.phone || '',
+        total_owing: this.formatCurrency(customer.total_owing || 0),
+        invoice_count: customer.invoice_count || 0,
+      })),
+    };
   }
 }
 

@@ -8,7 +8,7 @@ const PaymentSchema = new mongoose.Schema(
     id: {
       type: String,
       unique: true,
-      default: randomUUID(),
+      default: () => randomUUID(),
       immutable: true,
     },
     entity_id: {

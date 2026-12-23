@@ -349,6 +349,43 @@ class InvoiceController {
   };
 
   /**
+   * GET /api/invoices/customer-ledger?name=...
+   * Get a customer's outstanding invoices and payment history.
+   */
+  getCustomerLedger = async (req, res) => {
+    try {
+      const entityId = getCurrentEntity(req);
+      const { name, branch_id, page = 1, limit = 20 } = req.query;
+
+      if (!name || !String(name).trim()) {
+        const error = new Error('CUSTOMER_NAME_REQUIRED');
+        error.status = 400;
+        throw error;
+      }
+
+      const result = await InvoiceService.getCustomerLedger(
+        entityId,
+        String(name).trim(),
+        branch_id || null,
+        Math.max(1, parseInt(page, 10) || 1),
+        Math.min(100, Math.max(1, parseInt(limit, 10) || 20)),
+      );
+
+      return res.status(200).json(new ApiResponse({
+        summary: result.summary,
+        invoices: result.invoices,
+      }, 'Customer owing and payment history retrieved successfully', {
+        count: result.count,
+        total_page: result.totalPages,
+        next: result.page < result.totalPages ? result.page + 1 : null,
+        previous: result.page > 1 ? result.page - 1 : null,
+      }));
+    } catch (error) {
+      return this.handleError(error, res);
+    }
+  };
+
+  /**
    * GET /api/invoices/next-number
    * Get next invoice number
    */
