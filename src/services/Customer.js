@@ -1,6 +1,8 @@
 // services/customerService.js
 const Customer = require('../models/Customer');
 const Invoice = require('../models/Invoice');
+const CustomerWallet = require('../models/CustomerWallet');
+const CustomerWalletTransaction = require('../models/CustomerWalletTransaction');
 const { logActivity } = require('../utils/activityLogger');
 
 class CustomerService {
@@ -10,6 +12,195 @@ class CustomerService {
   formatCurrency(value) {
     if (value === undefined || value === null || isNaN(value)) return 0;
     return Math.round(value * 100) / 100;
+  }
+
+  async _getOrCreateWallet(entityId, customerId) {
+    try {
+      return await CustomerWallet.findOneAndUpdate(
+        { entity_id: entityId, customer_id: customerId },
+        { $setOnInsert: { balance: 0 } },
+        { new: true, upsert: true, setDefaultsOnInsert: true },
+      );
+    } catch (error) {
+      if (error.code === 11000) {
+        return CustomerWallet.findOne({ entity_id: entityId, customer_id: customerId });
+      }
+      throw error;
+    }
+  }
+
+  async getWallet(entityId, customerId, limit = 50) {
+    if (!entityId) throw new Error('ENTITY_ID_REQUIRED');
+    const customer = await Customer.findOne({ id: customerId });
+    if (!customer) throw new Error('CUSTOMER_NOT_FOUND');
+
+    const [wallet, transactions] = await Promise.all([
+      this._getOrCreateWallet(entityId, customerId),
+      CustomerWalletTransaction.find({ entity_id: entityId, customer_id: customerId })
+        .sort({ created_at: -1 })
+        .limit(limit)
+        .lean(),
+    ]);
+
+    return {
+      customer_id: customerId,
+      balance: this.formatCurrency(wallet?.balance || 0),
+      transactions: transactions.map((transaction) => ({
+        ...transaction,
+        amount: this.formatCurrency(transaction.amount),
+        balance_after: this.formatCurrency(transaction.balance_after),
+      })),
+    };
+  }
+
+  async getWalletBalances(entityId, customerIds = []) {
+    if (!entityId) throw new Error('ENTITY_ID_REQUIRED');
+    const ids = [...new Set(customerIds.filter(Boolean))];
+    if (!ids.length) return {};
+    const wallets = await CustomerWallet.find({ entity_id: entityId, customer_id: { $in: ids } }).lean();
+    return wallets.reduce((balances, wallet) => {
+      balances[wallet.customer_id] = this.formatCurrency(wallet.balance || 0);
+      return balances;
+    }, Object.fromEntries(ids.map((id) => [id, 0])));
+  }
+
+  async fundWallet(entityId, customerId, data, user) {
+    if (!entityId) throw new Error('ENTITY_ID_REQUIRED');
+    if (entityId === 'ALL_ENTITIES') throw new Error('WALLET_REQUIRES_SINGLE_ENTITY');
+    const customer = await Customer.findOne({ id: customerId });
+    if (!customer) throw new Error('CUSTOMER_NOT_FOUND');
+
+    const amount = this.formatCurrency(Number(data.amount));
+    const method = data.method || 'Cash';
+    if (!Number.isFinite(amount) || amount <= 0) throw new Error('INVALID_WALLET_AMOUNT');
+    if (!['Cash', 'MoMo', 'Bank'].includes(method)) throw new Error('INVALID_WALLET_METHOD');
+
+    const wallet = await this._getOrCreateWallet(entityId, customerId);
+    const updatedWallet = await CustomerWallet.findOneAndUpdate(
+      { _id: wallet._id },
+      { $inc: { balance: amount } },
+      { new: true },
+    );
+
+    let transaction;
+    try {
+      transaction = await CustomerWalletTransaction.create({
+        entity_id: entityId,
+        customer_id: customerId,
+        wallet_id: updatedWallet.id,
+        type: 'fund',
+        amount,
+        balance_after: this.formatCurrency(updatedWallet.balance),
+        method,
+        reference: data.reference,
+        notes: data.notes,
+        created_by: user?.id || 'system',
+      });
+    } catch (error) {
+      await CustomerWallet.updateOne({ _id: wallet._id }, { $inc: { balance: -amount } });
+      throw error;
+    }
+
+    return {
+      customer_id: customerId,
+      balance: this.formatCurrency(updatedWallet.balance),
+      transaction: {
+        ...transaction.toObject(),
+        amount: this.formatCurrency(transaction.amount),
+        balance_after: this.formatCurrency(transaction.balance_after),
+      },
+    };
+  }
+
+  async spendWallet(entityId, customerId, amount, invoice, user) {
+    const formattedAmount = this.formatCurrency(Number(amount));
+    if (!formattedAmount) return null;
+    if (!entityId || !customerId) throw new Error('CUSTOMER_WALLET_REQUIRED');
+    if (entityId === 'ALL_ENTITIES') throw new Error('WALLET_REQUIRES_SINGLE_ENTITY');
+    const customer = await Customer.findOne({ id: customerId });
+    if (!customer || customer.name.trim().toLowerCase() !== String(invoice.customer?.name || '').trim().toLowerCase()) {
+      throw new Error('CUSTOMER_WALLET_REQUIRED');
+    }
+
+    const wallet = await this._getOrCreateWallet(entityId, customerId);
+    const updatedWallet = await CustomerWallet.findOneAndUpdate(
+      { _id: wallet._id, balance: { $gte: formattedAmount } },
+      { $inc: { balance: -formattedAmount } },
+      { new: true },
+    );
+    if (!updatedWallet) throw new Error('INSUFFICIENT_CUSTOMER_FUNDS');
+
+    try {
+      return await CustomerWalletTransaction.create({
+        entity_id: entityId,
+        customer_id: customerId,
+        wallet_id: updatedWallet.id,
+        type: 'invoice_payment',
+        amount: formattedAmount,
+        balance_after: this.formatCurrency(updatedWallet.balance),
+        method: 'Wallet',
+        invoice_id: invoice.id,
+        invoice_number: invoice.number,
+        notes: `Applied to invoice ${invoice.number}`,
+        created_by: user?.id || 'system',
+      });
+    } catch (error) {
+      await CustomerWallet.updateOne({ _id: wallet._id }, { $inc: { balance: formattedAmount } });
+      throw error;
+    }
+  }
+
+  async rollbackWalletSpend(customerId, amount, transactionId) {
+    const transaction = await CustomerWalletTransaction.findOne({ id: transactionId });
+    if (!transaction) return;
+    await CustomerWallet.updateOne(
+      { entity_id: transaction.entity_id, customer_id: customerId },
+      { $inc: { balance: this.formatCurrency(Number(amount)) } },
+    );
+    await transaction.deleteOne();
+  }
+
+  async refundWalletForInvoice(entityId, invoice, user) {
+    if (!invoice.customer_id) return [];
+    const spends = await CustomerWalletTransaction.find({
+      entity_id: entityId,
+      customer_id: invoice.customer_id,
+      invoice_id: invoice.id,
+      type: 'invoice_payment',
+    }).sort({ created_at: 1 });
+
+    const refunds = [];
+    for (const spend of spends) {
+      if (await CustomerWalletTransaction.exists({ related_transaction_id: spend.id })) continue;
+      const wallet = await this._getOrCreateWallet(entityId, invoice.customer_id);
+      const amount = this.formatCurrency(spend.amount);
+      const updatedWallet = await CustomerWallet.findOneAndUpdate(
+        { _id: wallet._id },
+        { $inc: { balance: amount } },
+        { new: true },
+      );
+      try {
+        const refund = await CustomerWalletTransaction.create({
+          entity_id: entityId,
+          customer_id: invoice.customer_id,
+          wallet_id: updatedWallet.id,
+          type: 'invoice_refund',
+          amount,
+          balance_after: this.formatCurrency(updatedWallet.balance),
+          method: 'Wallet',
+          invoice_id: invoice.id,
+          invoice_number: invoice.number,
+          related_transaction_id: spend.id,
+          notes: `Wallet funds returned because invoice ${invoice.number} was cancelled`,
+          created_by: user?.id || 'system',
+        });
+        refunds.push(refund);
+      } catch (error) {
+        await CustomerWallet.updateOne({ _id: wallet._id }, { $inc: { balance: -amount } });
+        if (error.code !== 11000) throw error;
+      }
+    }
+    return refunds;
   }
 
   /**

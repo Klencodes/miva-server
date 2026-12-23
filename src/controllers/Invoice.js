@@ -565,6 +565,12 @@ class InvoiceController {
       'INVOICE_CANNOT_BE_DELETED': { status: 400, message: 'Only draft or cancelled invoices can be deleted' },
       'INVALID_PAYMENT_AMOUNT': { status: 400, message: 'Invalid payment amount' },
       'PAYMENT_EXCEEDS_BALANCE': { status: 400, message: 'Payment amount exceeds remaining balance' },
+      'INVALID_PAYMENT_METHOD': { status: 400, message: 'Payment method is not supported' },
+      'INVALID_DISCOUNT': { status: 400, message: 'Discount must be between zero and the invoice subtotal' },
+      'WALLET_NOT_ALLOWED_ON_DRAFT': { status: 400, message: 'Customer funds can only be used on a finalized invoice' },
+      'CUSTOMER_WALLET_REQUIRED': { status: 400, message: 'Select a saved customer before applying wallet funds' },
+      'INSUFFICIENT_CUSTOMER_FUNDS': { status: 409, message: 'Customer wallet balance changed or is insufficient; refresh and try again' },
+      'WALLET_REQUIRES_SINGLE_ENTITY': { status: 400, message: 'Select one organisation before applying wallet funds' },
     };
 
     if (error.code === 11000) {

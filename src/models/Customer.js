@@ -7,7 +7,7 @@ const CustomerSchema = new mongoose.Schema(
     id: {
       type: String,
       unique: true,
-      default: randomUUID(),
+      default: () => randomUUID(),
       immutable: true,
     },
     name: {

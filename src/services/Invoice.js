@@ -2,6 +2,7 @@
 const Invoice = require('../models/Invoice');
 const Payment = require('../models/Payment');
 const Inventory = require('../models/Inventory');
+const CustomerService = require('./Customer');
 const { Branch } = require('../models/Entity');
 const { logActivity, ActivityActions } = require('../utils/activityLogger');
 
@@ -251,6 +252,10 @@ async getCustomerLedger(entityId, customerName, branchId = null, page = 1, limit
    * Create invoice
    */
   async createInvoice(entityId, data, user) {
+    const changedInventory = [];
+    let invoice;
+    let invoiceSaved = false;
+    let walletTransaction = null;
     try {
       if (!entityId) {
         throw new Error('ENTITY_ID_REQUIRED');
@@ -267,6 +272,38 @@ async getCustomerLedger(entityId, customerName, branchId = null, page = 1, limit
       if (!data.items || data.items.length === 0) {
         throw new Error('ITEMS_REQUIRED');
       }
+
+      const invoiceStatus = data.status || 'draft';
+      const walletAmount = this.formatCurrency(Number(data.wallet_amount || 0));
+      if (!Number.isFinite(walletAmount) || walletAmount < 0) throw new Error('INVALID_PAYMENT_AMOUNT');
+      if (walletAmount > 0 && invoiceStatus !== 'invoiced') throw new Error('WALLET_NOT_ALLOWED_ON_DRAFT');
+      if (walletAmount > 0 && !data.customer_id) throw new Error('CUSTOMER_WALLET_REQUIRED');
+
+      const subtotal = data.items.reduce((sum, item) => sum + this.formatCurrency(Number(item.price || 0)) * Number(item.quantity || 0), 0);
+      const discountType = data.discount_type || 'percentage';
+      const discountRate = Number(data.discount_rate || 0);
+      if (discountRate < 0 || (discountType === 'percentage' && discountRate > 100) || (discountType === 'fixed' && discountRate > subtotal)) {
+        throw new Error('INVALID_DISCOUNT');
+      }
+      const discountTotal = discountType === 'percentage' ? subtotal * discountRate / 100 : discountRate;
+      const taxableAmount = subtotal - discountTotal;
+      const expectedTotal = this.formatCurrency(
+        taxableAmount
+          + (data.vat_enabled ? taxableAmount * Number(data.vat_rate || data.vat || 0) / 100 : 0)
+          + (data.nhil_enabled ? taxableAmount * Number(data.nhil_rate || 0) / 100 : 0)
+          + (data.getfund_enabled ? taxableAmount * Number(data.getfund_rate || 0) / 100 : 0)
+          + (data.covid_levy_enabled ? taxableAmount * Number(data.covid_levy_rate || 0) / 100 : 0),
+      );
+
+      const paymentInputs = (Array.isArray(data.payments) ? data.payments : []).map((payment) => ({
+        ...payment,
+        amount: this.formatCurrency(Number(payment.amount || 0)),
+      })).filter((payment) => payment.amount > 0);
+      if (paymentInputs.some((payment) => !['Cash', 'MoMo', 'Bank', 'Credit'].includes(payment.method))) {
+        throw new Error('INVALID_PAYMENT_METHOD');
+      }
+      const otherPaymentsTotal = paymentInputs.reduce((sum, payment) => sum + payment.amount, 0);
+      if (otherPaymentsTotal + walletAmount > expectedTotal) throw new Error('PAYMENT_EXCEEDS_BALANCE');
 
       // Validate items
       for (const item of data.items) {
@@ -286,17 +323,19 @@ async getCustomerLedger(entityId, customerName, branchId = null, page = 1, limit
           }
           inventoryItem.quantity -= item.quantity;
           inventoryItem.updated_by = user?.id || 'system';
+          changedInventory.push({ inventoryItem, quantity: item.quantity });
           await inventoryItem.save();
         }
       }
 
-      const invoice = new Invoice({
+      invoice = new Invoice({
         entity_id: entityId,
         branch_id: data.branch_id,
         number: data.number || (await this.getNextInvoiceNumber(entityId)).next_number,
         date: data.date || new Date(),
         due_date: data.due_date,
         customer: data.customer,
+        customer_id: data.customer_id || undefined,
         items: data.items,
         discount_type: data.discount_type || 'percentage',
         discount_rate: data.discount_rate || 0,
@@ -311,14 +350,66 @@ async getCustomerLedger(entityId, customerName, branchId = null, page = 1, limit
         notes: data.notes,
         terms: data.terms,
         currency: data.currency || 'GHS',
-        status: data.status || 'draft',
-        payments: data.payments || [],
-        amount_paid: this.formatCurrency(data.amount_paid || 0),
+        status: invoiceStatus,
+        payments: [],
+        amount_paid: otherPaymentsTotal + walletAmount,
         created_by: user?.id || 'system',
         updated_by: user?.id || 'system',
       });
 
+      const paymentRecords = paymentInputs.map((payment) => new Payment({
+        entity_id: entityId,
+        invoice_id: invoice.id,
+        amount: payment.amount,
+        method: payment.method,
+        reference: payment.reference,
+        bank_branch: payment.bank_branch,
+        date: payment.date || new Date(),
+        notes: payment.notes,
+        created_by: user?.id || 'system',
+        updated_by: user?.id || 'system',
+      }));
+
+      if (walletAmount > 0) {
+        paymentRecords.push(new Payment({
+          entity_id: entityId,
+          invoice_id: invoice.id,
+          amount: walletAmount,
+          method: 'Wallet',
+          reference: `WALLET-${invoice.number}`,
+          date: new Date(),
+          notes: `Applied from customer wallet to invoice ${invoice.number}`,
+          created_by: user?.id || 'system',
+          updated_by: user?.id || 'system',
+        }));
+      }
+
+      invoice.payments = paymentRecords.map((payment) => ({
+        payment_id: payment.id,
+        amount: payment.amount,
+        method: payment.method,
+        reference: payment.reference,
+        bank_branch: payment.bank_branch,
+        date: payment.date,
+        notes: payment.notes,
+      }));
+
+      if (walletAmount > 0) {
+        walletTransaction = await CustomerService.spendWallet(
+          entityId,
+          data.customer_id,
+          walletAmount,
+          invoice,
+          user,
+        );
+      }
+
       await invoice.save();
+      invoiceSaved = true;
+
+      if (paymentRecords.length) {
+        await Payment.insertMany(paymentRecords);
+      }
 
       // Log activity
       await logActivity({
@@ -339,6 +430,23 @@ async getCustomerLedger(entityId, customerName, branchId = null, page = 1, limit
 
       return this.getInvoiceById(entityId, invoice.id);
     } catch (error) {
+      if (invoice) {
+        await Payment.deleteMany({ entity_id: entityId, invoice_id: invoice.id }).catch(() => {});
+      }
+      if (invoiceSaved && invoice) {
+        await Invoice.deleteOne({ entity_id: entityId, id: invoice.id }).catch(() => {});
+      }
+      if (walletTransaction && data.customer_id) {
+        await CustomerService.rollbackWalletSpend(data.customer_id, walletTransaction.amount, walletTransaction.id).catch((rollbackError) => {
+          console.error('Error restoring customer wallet after invoice failure:', rollbackError);
+        });
+      }
+      for (const { inventoryItem, quantity } of changedInventory) {
+        inventoryItem.quantity += quantity;
+        await inventoryItem.save().catch((rollbackError) => {
+          console.error('Error restoring inventory after invoice failure:', rollbackError);
+        });
+      }
       console.error('Error creating invoice:', error);
       throw error;
     }
@@ -620,7 +728,8 @@ async addPayment(entityId, id, paymentData, user) {
       }
 
       if (invoice.status === 'cancelled') {
-        throw new Error('INVOICE_ALREADY_CANCELLED');
+        await CustomerService.refundWalletForInvoice(entityId, invoice, user);
+        return this.getInvoiceById(entityId, invoice.id);
       }
 
       if (invoice.payment_status === 'paid') {
@@ -639,6 +748,8 @@ async addPayment(entityId, id, paymentData, user) {
       invoice.cancel();
       invoice.updated_by = user?.id || 'system';
       await invoice.save();
+
+      await CustomerService.refundWalletForInvoice(entityId, invoice, user);
 
       // Log activity
       await logActivity({

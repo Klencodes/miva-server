@@ -1,5 +1,8 @@
 const express = require('express');
 const { ActivityLog } = require('../models/ActivityLog');
+const { User } = require('../models/User');
+const { Entity } = require('../models/Entity');
+const EmailService = require('../services/Email');
 const { authenticate, requirePermission, requireEntity } = require('../middleware/auth');
 
 const router = express.Router();
@@ -13,10 +16,96 @@ const entityScope = (req) => req.entityId === 'ALL_ENTITIES'
   ? {}
   : { $or: [{ entity_id: req.entityId }, { 'metadata.entity_id': req.entityId }] };
 
-const userLogFilter = (req, id) => ({
-  ...(id ? { _id: id } : {}),
-  deleted_by: { $ne: String(req.user.id) },
-  ...entityScope(req),
+const userLogFilter = (req, id) => {
+  const userId = String(req.user.id);
+  const scopes = [
+    { $or: [{ recipient_ids: { $exists: false } }, { recipient_ids: { $size: 0 } }, { recipient_ids: userId }] },
+  ];
+  if (req.entityId !== 'ALL_ENTITIES') {
+    scopes.push({ $or: [{ entity_id: req.entityId }, { 'metadata.entity_id': req.entityId }] });
+  }
+  return {
+    ...(id ? { _id: id } : {}),
+    deleted_by: { $ne: userId },
+    $and: scopes,
+  };
+};
+
+router.post('/notifications', requirePermission('can_manage_users'), async (req, res) => {
+  try {
+    const title = String(req.body.title || '').trim();
+    const message = String(req.body.message || '').trim();
+    const channels = [...new Set(Array.isArray(req.body.channels) ? req.body.channels : [])];
+    if (!title || title.length > 120 || !message || message.length > 4000) {
+      return res.status(400).json({ success: false, message: 'A title (1–120 chars) and message (1–4000 chars) are required.' });
+    }
+    if (!channels.length || channels.some((channel) => !['in_app', 'email'].includes(channel))) {
+      return res.status(400).json({ success: false, message: 'Choose in-app, email, or both delivery channels.' });
+    }
+    if (req.entityId === 'ALL_ENTITIES') {
+      return res.status(400).json({ success: false, message: 'Select one organisation before sending a notification.' });
+    }
+
+    const recipients = await User.find({
+      is_active: true,
+      entities: { $elemMatch: { entity_id: req.entityId } },
+    }).select('id name email').lean();
+    if (!recipients.length) {
+      return res.status(400).json({ success: false, message: 'There are no active users in this organisation to notify.' });
+    }
+
+    const results = { in_app: null, email: null };
+    if (channels.includes('in_app')) {
+      const log = await ActivityLog.create({
+        user_id: req.user._id,
+        user_name: req.user.name,
+        user_role: req.user.role,
+        action: 'NOTIFICATION_SENT',
+        resource: 'Notification',
+        description: message,
+        metadata: { notification_title: title, recipients_count: recipients.length },
+        recipient_ids: recipients.map((recipient) => String(recipient.id)),
+        entity_id: req.entityId,
+        status: 'success',
+      });
+      results.in_app = { success: true, id: log.id, recipient_count: recipients.length };
+    }
+
+    if (channels.includes('email')) {
+      const entity = await Entity.findOne({ id: req.entityId }).select('name').lean();
+      results.email = await EmailService.sendNotificationEmail(
+        recipients.map((recipient) => recipient.email),
+        title,
+        message,
+        entity?.name || 'MIVA',
+      );
+    }
+
+    const succeeded = Boolean(results.in_app?.success || results.email?.success);
+    return res.status(succeeded ? 201 : 502).json({
+      success: succeeded,
+      message: succeeded ? 'Notification delivery completed.' : 'Notification could not be delivered.',
+      results,
+    });
+  } catch (error) {
+    console.error('Notification creation error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to create notification.' });
+  }
+});
+
+router.get('/unread-count', async (req, res) => {
+  try {
+    const userId = String(req.user.id);
+    const count = await ActivityLog.countDocuments({
+      ...userLogFilter(req),
+      read_by: { $ne: userId },
+      archived_by: { $ne: userId },
+    });
+    return res.json({ success: true, results: { count } });
+  } catch (error) {
+    console.error('Unread notification count error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to fetch unread notifications.' });
+  }
 });
 
 /**
@@ -53,7 +142,7 @@ router.get('/', async (req, res) => {
       payment: ['^INVOICE_PAYMENT_', '^INVOICE_MARKED_PAID'],
       entity: ['^ENTITY_', '^BRANCH_'],
       alert: ['^ALERT'],
-      system: ['^SYSTEM_', '^SETTINGS_', '^DASHBOARD_'],
+      system: ['^SYSTEM_', '^SETTINGS_', '^DASHBOARD_', '^NOTIFICATION_'],
     };
     if (actionCategory && actionCategory !== 'all' && categoryPatterns[actionCategory]) {
       filter.action = { $regex: `(${categoryPatterns[actionCategory].join('|')})`, $options: 'i' };
@@ -72,7 +161,7 @@ router.get('/', async (req, res) => {
     if (req.query.search) {
       const escaped = String(req.query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const searchRegex = new RegExp(escaped, 'i');
-      filter.$and = [{ $or: [{ description: searchRegex }, { user_name: searchRegex }, { action: searchRegex }] }];
+      filter.$and.push({ $or: [{ description: searchRegex }, { user_name: searchRegex }, { action: searchRegex }] });
     }
 
     if (req.query.read === 'true') filter.read_by = String(req.user.id);

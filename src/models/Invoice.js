@@ -39,6 +39,7 @@ const InvoiceSchema = new mongoose.Schema(
       address: { type: String, trim: true },
       tax_id: { type: String, trim: true },
     },
+    customer_id: { type: String, index: true },
     items: [{
       id: { type: String, required: true },
       name: { type: String, required: true },
@@ -159,14 +160,14 @@ const InvoiceSchema = new mongoose.Schema(
     },
     payment_method: {
       type: String,
-      enum: ['Cash', 'MoMo', 'Bank', 'Credit'],
+      enum: ['Cash', 'MoMo', 'Bank', 'Credit', 'Wallet'],
     },
     payments: [{
       payment_id: { type: String },
       amount: { type: Number, required: true },
       method: {
         type: String,
-        enum: ['Cash', 'MoMo', 'Bank', 'Credit'],
+        enum: ['Cash', 'MoMo', 'Bank', 'Credit', 'Wallet'],
         required: true,
       },
       reference: String,

@@ -2,6 +2,7 @@
 const CustomerService = require('../services/Customer');
 const { ApiResponse, ErrorResponse } = require('../utils/response');
 const Pagination = require('../utils/pagination'); // Your pagination utility
+const { getCurrentEntity } = require('../middleware/auth');
 
 class CustomerController {
   /**
@@ -60,6 +61,44 @@ class CustomerController {
 
       const response = new ApiResponse(customer, "Customer retrieved successfully");
       return res.json(response);
+    } catch (error) {
+      return this.handleError(error, res);
+    }
+  };
+
+  getWalletBalances = async (req, res) => {
+    try {
+      const entityId = getCurrentEntity(req);
+      const customerIds = String(req.query.customer_ids || '').split(',').filter(Boolean);
+      const balances = await CustomerService.getWalletBalances(entityId, customerIds);
+      return res.json(new ApiResponse(balances, 'Customer wallet balances retrieved successfully'));
+    } catch (error) {
+      return this.handleError(error, res);
+    }
+  };
+
+  getCustomerWallet = async (req, res) => {
+    try {
+      const wallet = await CustomerService.getWallet(
+        getCurrentEntity(req),
+        req.params.id,
+        Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50)),
+      );
+      return res.json(new ApiResponse(wallet, 'Customer wallet retrieved successfully'));
+    } catch (error) {
+      return this.handleError(error, res);
+    }
+  };
+
+  fundCustomerWallet = async (req, res) => {
+    try {
+      const result = await CustomerService.fundWallet(
+        getCurrentEntity(req),
+        req.params.id,
+        req.body,
+        req.user,
+      );
+      return res.status(201).json(new ApiResponse(result, 'Customer wallet funded successfully'));
     } catch (error) {
       return this.handleError(error, res);
     }
@@ -232,7 +271,11 @@ class CustomerController {
       'CUSTOMER_NOT_FOUND': { status: 404, message: 'Customer not found' },
       'MISSING_ACTIVE_STATUS': { status: 400, message: 'Active status (is_active) is required' },
       'CUSTOMERS_ARRAY_REQUIRED': { status: 400, message: 'Customers array is required for bulk creation' },
-      'SEARCH_TERM_REQUIRED': { status: 400, message: 'Search term is required' }
+      'SEARCH_TERM_REQUIRED': { status: 400, message: 'Search term is required' },
+      'INVALID_WALLET_AMOUNT': { status: 400, message: 'Fund amount must be greater than zero' },
+      'INVALID_WALLET_METHOD': { status: 400, message: 'Wallet funding method must be Cash, MoMo, or Bank' },
+      'ENTITY_ID_REQUIRED': { status: 400, message: 'An active organisation is required' },
+      'WALLET_REQUIRES_SINGLE_ENTITY': { status: 400, message: 'Select one organisation to manage customer wallet funds' },
     };
 
     // Check for MongoDB duplicate key error

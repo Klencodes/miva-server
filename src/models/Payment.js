@@ -28,7 +28,7 @@ const PaymentSchema = new mongoose.Schema(
     },
     method: {
       type: String,
-      enum: ['Cash', 'MoMo', 'Bank', 'Credit'],
+      enum: ['Cash', 'MoMo', 'Bank', 'Credit', 'Wallet'],
       required: true,
     },
     reference: {

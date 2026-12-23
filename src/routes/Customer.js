@@ -6,6 +6,7 @@ const {
   authenticate, 
   requirePermission,
   requireAnyPermission,
+  requireEntity,
 } = require('../middleware/auth');
 
 // All routes require authentication
@@ -18,6 +19,11 @@ router.get('/stats', CustomerController.getCustomerStats);
 router.get('/search', CustomerController.searchCustomers);
 router.post('/', requirePermission('can_manage_customers'), CustomerController.createCustomer);
 router.post('/bulk', requirePermission('can_manage_customers'), CustomerController.bulkCreateCustomers);
+
+// Wallet endpoints are entity-scoped even though customer records are shared.
+router.get('/wallet-balances', requireEntity, CustomerController.getWalletBalances);
+router.get('/:id/wallet', requireEntity, CustomerController.getCustomerWallet);
+router.post('/:id/wallet/fund', requireEntity, requirePermission('can_manage_customers'), CustomerController.fundCustomerWallet);
 
 // Get by email
 router.get('/email/:email', CustomerController.getCustomerByEmail);

@@ -1,6 +1,5 @@
 const nodemailer = require("nodemailer");
 const PDFDocument = require("pdfkit");
-const { randomUUID } = require('crypto');
 
 class EmailService {
   constructor() {
@@ -13,6 +12,32 @@ class EmailService {
         pass: process.env.SMTP_PASS,
       },
     });
+  }
+
+  async sendNotificationEmail(recipients, title, message, entityName = 'MIVA') {
+    const addresses = [...new Set((recipients || []).filter((address) => typeof address === 'string' && address.includes('@')))];
+    if (!addresses.length) return { success: false, error: 'NO_RECIPIENT_EMAILS', recipient_count: 0 };
+
+    const escapeHtml = (value) => String(value || '').replace(/[&<>"']/g, (character) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[character]));
+    const safeTitle = escapeHtml(title);
+    const safeMessage = escapeHtml(message).replace(/\r?\n/g, '<br>');
+
+    try {
+      const info = await this.transporter.sendMail({
+        from: process.env.SMTP_FROM || 'MIVA <noreply@mivaprestige.com>',
+        to: process.env.SMTP_FROM || 'MIVA Notifications <noreply@mivaprestige.com>',
+        bcc: addresses,
+        subject: `${entityName}: ${title}`,
+        text: `${title}\n\n${message}\n\nSent by ${entityName}.`,
+        html: `<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#111827"><h2>${safeTitle}</h2><p style="line-height:1.6">${safeMessage}</p><hr style="border:0;border-top:1px solid #e5e7eb"><p style="color:#6b7280;font-size:12px">Sent by ${escapeHtml(entityName)}.</p></div>`,
+      });
+      return { success: true, messageId: info.messageId, recipient_count: addresses.length };
+    } catch (error) {
+      console.error('Notification email sending failed:', error);
+      return { success: false, error: error.message, recipient_count: 0 };
+    }
   }
 
   async sendOTPEmail(email, otp, subject = "Your Verification Code") {

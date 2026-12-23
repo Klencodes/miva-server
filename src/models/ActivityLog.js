@@ -8,6 +8,9 @@ const ActivityActions = {
   SESSION_EXPIRED: 'SESSION_EXPIRED',
   PASSWORD_CHANGED: 'PASSWORD_CHANGED',
   EMAIL_VERIFIED: 'EMAIL_VERIFIED',
+  EMAIL_SENT: 'EMAIL_SENT',
+  PASSWORD_RESET: 'PASSWORD_RESET',
+  NOTIFICATION_SENT: 'NOTIFICATION_SENT',
   // User management
   USER_CREATED: 'USER_CREATED',
   USER_UPDATED: 'USER_UPDATED',
@@ -35,6 +38,14 @@ const ActivityActions = {
   INVOICE_CREATED: 'INVOICE_CREATED',
   INVOICE_UPDATED: 'INVOICE_UPDATED',
   INVOICE_DELETED: 'INVOICE_DELETED',
+  INVOICE_SENT: 'INVOICE_SENT',
+  INVOICE_PAYMENT_ADDED: 'INVOICE_PAYMENT_ADDED',
+  INVOICE_MARKED_PAID: 'INVOICE_MARKED_PAID',
+
+  // Customer
+  CUSTOMER_CREATED: 'CUSTOMER_CREATED',
+  CUSTOMER_UPDATED: 'CUSTOMER_UPDATED',
+  CUSTOMER_DELETED: 'CUSTOMER_DELETED',
 
   // Assembly
   ASSEMBLY_BUILT: 'ASSEMBLY_BUILT',
@@ -63,7 +74,7 @@ const ActivityLogSchema = new mongoose.Schema(
     },
     user_name: { type: String }, // denormalized for fast reads
     user_role: { type: String },
-    id: { type: String, unique: true, default: randomUUID() },
+    id: { type: String, unique: true, default: () => randomUUID() },
     action: {
       type: String,
       enum: Object.values(ActivityActions),
@@ -74,6 +85,7 @@ const ActivityLogSchema = new mongoose.Schema(
     resource_id: { type: String }, // the affected document's id
     description: { type: String }, // human-readable summary
     metadata: { type: mongoose.Schema.Types.Mixed }, // any extra structured data
+    recipient_ids: { type: [String], default: undefined, index: true },
     ip_address: { type: String },
     user_agent: { type: String },
     status: { type: String, enum: ['success', 'failure'], default: 'success' },

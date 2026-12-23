@@ -215,6 +215,15 @@ class DashboardService {
           _id: null,
           total_invoices:  { $sum: 1 },
           total_amount:    { $sum: '$total' },
+          total_discount:  {
+            $sum: {
+              $cond: [
+                { $eq: ['$status', 'invoiced'] },
+                { $ifNull: ['$discount_total', 0] },
+                0,
+              ],
+            },
+          },
           total_paid:      { $sum: '$amount_paid' },
           total_remaining: { $sum: { $subtract: ['$total', '$amount_paid'] } },
           pending_count: {
@@ -233,6 +242,7 @@ class DashboardService {
     const result = stats[0] || {
       total_invoices: 0,
       total_amount: 0,
+      total_discount: 0,
       total_paid: 0,
       total_remaining: 0,
       pending_count: 0,
@@ -243,6 +253,7 @@ class DashboardService {
     return {
       total_invoices: result.total_invoices || 0,
       total_amount: this.formatCurrency(result.total_amount || 0),
+      total_discount: this.formatCurrency(result.total_discount || 0),
       total_paid: this.formatCurrency(result.total_paid || 0),
       total_remaining: this.formatCurrency(result.total_remaining || 0),
       pending_count: result.pending_count || 0,
