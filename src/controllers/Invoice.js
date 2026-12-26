@@ -220,7 +220,7 @@ class InvoiceController {
 
   /**
    * DELETE /api/invoices/:id
-   * Delete invoice (only if draft or cancelled)
+   * Delete invoice (only if proforma or cancelled)
    */
   deleteInvoice = async (req, res) => {
     try {
@@ -562,7 +562,7 @@ class InvoiceController {
       'INVOICE_ALREADY_PAID': { status: 400, message: 'This invoice is already paid' },
       'INVOICE_ALREADY_CANCELLED': { status: 400, message: 'This invoice is already cancelled' },
       'PAID_INVOICE_CANNOT_BE_CANCELLED': { status: 400, message: 'Paid invoices cannot be cancelled' },
-      'INVOICE_CANNOT_BE_DELETED': { status: 400, message: 'Only draft or cancelled invoices can be deleted' },
+      'INVOICE_CANNOT_BE_DELETED': { status: 400, message: 'Only proforma or cancelled invoices can be deleted' },
       'INVALID_PAYMENT_AMOUNT': { status: 400, message: 'Invalid payment amount' },
       'PAYMENT_EXCEEDS_BALANCE': { status: 400, message: 'Payment amount exceeds remaining balance' },
       'INVALID_PAYMENT_METHOD': { status: 400, message: 'Payment method is not supported' },

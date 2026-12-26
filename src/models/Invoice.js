@@ -138,8 +138,8 @@ const InvoiceSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['draft', 'quoted', 'invoiced', 'cancelled'],
-      default: 'draft',
+      enum: ['proforma', 'quoted', 'invoiced', 'cancelled'],
+      default: 'proforma',
     },
     payment_status: {
       type: String,
@@ -251,7 +251,7 @@ InvoiceSchema.methods.updatePaymentStatus = function() {
   const now = new Date();
   const dueDate = this.due_date ? new Date(this.due_date) : null;
   
-  if (this.status === 'draft' || this.status === 'cancelled') {
+  if (this.status === 'proforma' || this.status === 'cancelled') {
     this.payment_status = 'unpaid';
     return;
   }
@@ -275,7 +275,7 @@ InvoiceSchema.methods.updatePaymentStatus = function() {
 };
 
 InvoiceSchema.methods.updateInvoiceStatus = function() {
-  if (this.status === 'draft' || this.status === 'cancelled') {
+  if (this.status === 'proforma' || this.status === 'cancelled') {
     return;
   }
   
@@ -324,7 +324,7 @@ InvoiceSchema.methods.cancel = function() {
 InvoiceSchema.methods.markAsPaid = function() {
   this.amount_paid = this.total;
   this.payment_status = 'paid';
-  if (this.status !== 'draft' && this.status !== 'quoted') {
+  if (this.status !== 'proforma' && this.status !== 'quoted') {
     this.status = 'invoiced';
   }
   return this;

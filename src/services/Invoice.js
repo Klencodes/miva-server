@@ -273,7 +273,7 @@ async getCustomerLedger(entityId, customerName, branchId = null, page = 1, limit
         throw new Error('ITEMS_REQUIRED');
       }
 
-      const invoiceStatus = data.status || 'draft';
+      const invoiceStatus = data.status || 'proforma';
       const walletAmount = this.formatCurrency(Number(data.wallet_amount || 0));
       if (!Number.isFinite(walletAmount) || walletAmount < 0) throw new Error('INVALID_PAYMENT_AMOUNT');
       if (walletAmount > 0 && invoiceStatus !== 'invoiced') throw new Error('WALLET_NOT_ALLOWED_ON_DRAFT');
@@ -786,7 +786,7 @@ async addPayment(entityId, id, paymentData, user) {
         throw new Error('INVOICE_NOT_FOUND');
       }
 
-      if (invoice.status !== 'draft' && invoice.status !== 'cancelled') {
+      if (invoice.status !== 'proforma' && invoice.status !== 'cancelled') {
         throw new Error('INVOICE_CANNOT_BE_DELETED');
       }
 

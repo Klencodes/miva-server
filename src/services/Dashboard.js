@@ -227,7 +227,7 @@ class DashboardService {
           total_paid:      { $sum: '$amount_paid' },
           total_remaining: { $sum: { $subtract: ['$total', '$amount_paid'] } },
           pending_count: {
-            $sum: { $cond: [{ $in: ['$status', ['draft', 'quoted', 'invoiced']] }, 1, 0] }
+            $sum: { $cond: [{ $in: ['$status', ['proforma', 'quoted', 'invoiced']] }, 1, 0] }
           },
           paid_count: {
             $sum: { $cond: [{ $eq: ['$status', 'paid'] }, 1, 0] }
@@ -339,7 +339,7 @@ class DashboardService {
     ]);
 
     const result = {
-      draft: { count: 0, amount: 0 },
+      proforma: { count: 0, amount: 0 },
       quoted: { count: 0, amount: 0 },
       invoiced: { count: 0, amount: 0 },
       partially: { count: 0, amount: 0 },
@@ -685,7 +685,7 @@ class DashboardService {
 
   /**
    * Get current outstanding invoice balances by customer.
-   * Draft, quoted, and cancelled invoices are not receivables.
+   * Proforma, quoted, and cancelled invoices are not receivables.
    */
   async getCustomerOwings(entityId = null, branchId = null) {
     const matchQuery = {
