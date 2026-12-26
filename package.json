@@ -4,9 +4,7 @@
   "main": "server.js",
   "scripts": {
     "dev": "nodemon server.ts",
-    "start": "node server.js",
-    "build": "vercel --prod",
-    "vercel-build": "npm install"
+    "start": "node server.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
